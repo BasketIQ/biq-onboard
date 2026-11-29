@@ -139,3 +139,14 @@ jobs:
       - name: Clean isolated job Python
         if: always()
         run: bash scripts/ci_python_venv.sh cleanup
+
+  test:
+    needs: [pick, frontend, server]
+    if: ${{ always() }}
+    runs-on: ${{ needs.pick.outputs.light == 'ubuntu-latest' && fromJSON('["ubuntu-latest"]') || fromJSON(format('["self-hosted","{0}"]', needs.pick.outputs.light || 'development')) }}
+    steps:
+      - name: Require frontend and server validation
+        env:
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          SERVER_RESULT: ${{ needs.server.result }}
+        run: test "$FRONTEND_RESULT" = success && test "$SERVER_RESULT" = success

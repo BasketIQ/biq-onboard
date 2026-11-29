@@ -35,10 +35,14 @@ def test_staging_reference_rejects_other_projects():
     assert operands(PROJECT_ID="basketiq-platform-prod").returncode != 0
 
 
-def test_production_reference_preserves_the_existing_legacy_contract():
-    result = operands(TARGET_ENV="production", PROJECT_ID="untouched")
+def test_production_references_numeric_versions_in_the_dedicated_project():
+    result = operands(TARGET_ENV="production", PROJECT_ID="basketiq-app-prod", ONBOARD_S2S_VERSION="3")
     assert result.returncode == 0
-    assert result.stdout == "CALLBACK_SECRET_MAPPING=\nPINNED_EMBED_VERSION=latest\n"
+    assert result.stdout == (
+        "CALLBACK_SECRET_MAPPING=,BIQ_THEME_JOB_RESULT_TOKEN=BIQ_THEME_JOB_RESULT_TOKEN:1,"
+        "BIQ_ONBOARD_S2S_SECRET=BIQ_ONBOARD_S2S_SECRET:3\nPINNED_EMBED_VERSION=2\n"
+    )
+    assert operands(TARGET_ENV="production", PROJECT_ID="basketiq-app-prod", ONBOARD_S2S_VERSION="latest").returncode != 0
 
 
 def test_backend_deployment_requires_main_and_exact_main_ci():

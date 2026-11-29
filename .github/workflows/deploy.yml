@@ -450,7 +450,7 @@ jobs:
           # canonical config owner distributes it (basketiq-wow cfg). Fail
           # closed on metadata: without it every entry proof is rejected.
           AUTH_MOUNTS=""
-          AUTH_FLAGS=()
+          STAGING_AUTH_ENV=""
           if [ "${{ inputs.env }}" = production ]; then
             EXPECTED_USER="$ONBOARD_PROD_USER"
             [[ "$EXPECTED_USER" =~ ^[a-zA-Z0-9._@-]+$ && "$EXPECTED_USER" != staging ]] || exit 1
@@ -464,7 +464,7 @@ jobs:
             test "$(gcloud secrets versions describe "$PINNED_EMBED_VERSION" --secret=BIQ_EMBED_JWT_SECRET --project="$PROJECT_ID" --format='value(state)')" = ENABLED || exit 1
           else
             EXPECTED_USER="$ONBOARD_STAGE_USER"
-            AUTH_FLAGS=(--set-env-vars "BIQ_ONBOARD_PASSWORD=$ONBOARD_STAGE_PASSWORD,BIQ_ONBOARD_SESSION_SECRET=$ONBOARD_STAGE_SESSION")
+            STAGING_AUTH_ENV=",BIQ_ONBOARD_PASSWORD=$ONBOARD_STAGE_PASSWORD,BIQ_ONBOARD_SESSION_SECRET=$ONBOARD_STAGE_SESSION"
             EMBED_VERSION_STATE="$(gcloud secrets versions list BIQ_EMBED_JWT_SECRET --project "$PROJECT_ID" --filter='state=ENABLED' --limit=1 --format='value(state)')"
             test -n "$EMBED_VERSION_STATE" || exit 1
           fi
@@ -488,8 +488,7 @@ jobs:
             --image "${DEPLOY_IMAGE}" \
             "${PUBLIC_ACCESS}" \
             --port 8080 --min-instances 0 \
-            ${AUTH_FLAGS[@]+"${AUTH_FLAGS[@]}"} \
-            --set-env-vars "BIQ_ENV=prod,BIQ_ORG_STORE=firestore,BIQ_ROLES_STORE=firestore,GCP_PROJECT_ID=${{ vars.GCP_PROJECT_ID }},GOOGLE_CLOUD_PROJECT=${{ vars.GCP_PROJECT_ID }},BIQ_ONBOARD_USER=${{ secrets.BIQ_ONBOARD_USER }},BIQ_ONBOARD_PASSWORD=${{ secrets.BIQ_ONBOARD_PASSWORD }},BIQ_ONBOARD_SESSION_SECRET=${{ secrets.BIQ_ONBOARD_SESSION_SECRET }}${ONBOARD_S2S_ENV},BIQ_CLOUD_TASKS_QUEUE=club-theme-generation,GCP_TASKS_QUEUE=club-theme-generation,GCP_TASKS_LOCATION=europe-west1,GCP_THEME_JOB_NAME=club-theme-generation,GCP_TASK_INVOKER_SA=${TASK_INVOKER_SA},BIQ_ONBOARD_CALLBACK_URL=${{ vars.BIQ_ONBOARD_CALLBACK_URL }},BIQ_METHODOLOGY_URL=${ONBOARD_METHODOLOGY_URL:-https://biq-methodology-staging-859603579451.europe-west1.run.app},BIQ_SEASON_PLAN_URL=${ONBOARD_SEASON_PLAN_URL:-https://biq-season-plan-staging-859603579451.europe-west1.run.app},BIQ_APP_URL=${ONBOARD_APP_URL:-https://biq-app-staging-859603579451.europe-west1.run.app}" \
+            --set-env-vars "BIQ_ENV=prod,BIQ_ORG_STORE=firestore,BIQ_ROLES_STORE=firestore,GCP_PROJECT_ID=${{ vars.GCP_PROJECT_ID }},GOOGLE_CLOUD_PROJECT=${{ vars.GCP_PROJECT_ID }},BIQ_ONBOARD_USER=${EXPECTED_USER}${STAGING_AUTH_ENV}${ONBOARD_S2S_ENV},BIQ_CLOUD_TASKS_QUEUE=club-theme-generation,GCP_TASKS_QUEUE=club-theme-generation,GCP_TASKS_LOCATION=europe-west1,GCP_THEME_JOB_NAME=club-theme-generation,GCP_TASK_INVOKER_SA=${TASK_INVOKER_SA},BIQ_ONBOARD_CALLBACK_URL=${{ vars.BIQ_ONBOARD_CALLBACK_URL }},BIQ_METHODOLOGY_URL=${ONBOARD_METHODOLOGY_URL:-https://biq-methodology-staging-859603579451.europe-west1.run.app},BIQ_SEASON_PLAN_URL=${ONBOARD_SEASON_PLAN_URL:-https://biq-season-plan-staging-859603579451.europe-west1.run.app},BIQ_APP_URL=${ONBOARD_APP_URL:-https://biq-app-staging-859603579451.europe-west1.run.app}" \
             --set-secrets "BIQ_INTERNAL_TOKEN=BIQ_INTERNAL_TOKEN:${INTERNAL_TOKEN_VERSION},BIQ_EMBED_JWT_SECRET=BIQ_EMBED_JWT_SECRET:${PINNED_EMBED_VERSION}${CALLBACK_SECRET_MAPPING}${AUTH_MOUNTS}" \
             --service-account "${DEFAULT_SA}" "${candidate_flags[@]}"
 

@@ -103,6 +103,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || 'main' }}
+          fetch-depth: ${{ inputs.env == 'production' && '0' || '1' }}
           persist-credentials: false
 
       - name: Setup self-hosted env (toolcache)
@@ -152,6 +153,34 @@ jobs:
             gh run watch "$RUN_ID" --repo "$GH_REPO" --exit-status --interval 10
           fi
 
+      - name: Admit Onboard production release and dependencies
+        if: inputs.env == 'production'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          AR_REPO: ${{ vars.GCP_AR_REPO }}
+          RUN_SERVICE: ${{ vars.GCP_RUN_SERVICE }}
+          RUNTIME_SA: ${{ vars.GCP_RUNTIME_SA }}
+          METHODOLOGY_URL: ${{ vars.BIQ_METHODOLOGY_URL }}
+          SEASON_PLAN_URL: ${{ vars.BIQ_SEASON_PLAN_URL }}
+          APP_URL: ${{ vars.BIQ_APP_URL }}
+        run: |
+          set -euo pipefail
+          test "$PROJECT_ID" = basketiq-app-prod
+          test "$AR_REPO" = basketiq-docker
+          test "$RUN_SERVICE" = biq-onboard
+          test "$RUNTIME_SA" = sa-biq-onboard@basketiq-app-prod.iam.gserviceaccount.com
+          for url in "$METHODOLOGY_URL" "$SEASON_PLAN_URL" "$APP_URL"; do
+            [[ "$url" =~ ^https://[a-zA-Z0-9.-]+$ ]] && [[ "$url" != *staging* ]] || exit 1
+          done
+          {
+            echo "ONBOARD_METHODOLOGY_URL=$METHODOLOGY_URL"
+            echo "ONBOARD_SEASON_PLAN_URL=$SEASON_PLAN_URL"
+            echo "ONBOARD_APP_URL=$APP_URL"
+            echo "ONBOARD_PROD_RUNTIME_SA=$RUNTIME_SA"
+          } >> "$GITHUB_ENV"
+          python3 scripts/production_release_gate.py
+
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
@@ -184,6 +213,7 @@ jobs:
           python-version: '3.12'
 
       - name: Prefetch biq-core wheelhouse from GAR (ADR-009)
+        if: inputs.env == 'staging'
         run: |
           rm -rf wheelhouse && mkdir -p wheelhouse
           TOKEN="$(gcloud auth print-access-token)"
@@ -198,9 +228,11 @@ jobs:
           echo "wheelhouse: $(ls wheelhouse | wc -l) wheels"
 
       - name: Install gcloud beta component
+        if: inputs.env == 'staging'
         run: gcloud components install beta -q --no-user-output-enabled
 
       - name: Build container with Cloud Build
+        if: inputs.env == 'staging'
         env:
           PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           AR_REPO: ${{ vars.GCP_AR_REPO }}
@@ -219,6 +251,17 @@ jobs:
           IMAGE_DIGEST="$(gcloud artifacts docker images describe "${IMAGE_URI}" --project "${PROJECT_ID}" --format='value(image_summary.digest)')"
           [[ "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
           echo "DEPLOY_IMAGE=${IMAGE_URI%:*}@${IMAGE_DIGEST}" >> "$GITHUB_ENV"
+
+      - name: Verify production registry has the admitted image
+        if: inputs.env == 'production'
+        run: |
+          set -euo pipefail
+          bash scripts/copy_admitted_release_image.sh biq-onboard "$SERVICE_RELEASE_DIGEST"
+          image="europe-west1-docker.pkg.dev/basketiq-app-prod/basketiq-docker/biq-onboard@$SERVICE_RELEASE_DIGEST"
+          observed="$(gcloud artifacts docker images describe "$image" \
+            --project basketiq-app-prod --format='value(image_summary.digest)')"
+          test "$observed" = "$SERVICE_RELEASE_DIGEST"
+          echo "DEPLOY_IMAGE=$image" >> "$GITHUB_ENV"
 
       - name: Verify dedicated task-invoker SA (C5/R1)
         env:
@@ -286,7 +329,7 @@ jobs:
           # Without these, _enqueue_generation_task() raises 403 and theme
           # generation fails with "enqueue failed: 403 ...".
           PROJECT_NUMBER=$(gcloud projects describe "${PROJECT_ID}" --format='value(projectNumber)' 2>/dev/null || echo "")
-          RUNTIME_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+          RUNTIME_SA="${ONBOARD_PROD_RUNTIME_SA:-${PROJECT_NUMBER}-compute@developer.gserviceaccount.com}"
           TASK_INVOKER_SA="${TASK_INVOKER_SA}"
           QUEUE_LOCATION="europe-west1"
           QUEUE_NAME="club-theme-generation"
@@ -369,7 +412,7 @@ jobs:
           echo "All required config values present (C14 fail-closed check passed)"
 
           PROJECT_NUMBER=$(gcloud projects describe "${PROJECT_ID}" --format='value(projectNumber)')
-          DEFAULT_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+          DEFAULT_SA="${ONBOARD_PROD_RUNTIME_SA:-${PROJECT_NUMBER}-compute@developer.gserviceaccount.com}"
 
           # C5: Use the dedicated task-invoker SA, not the deployer SA
           TASK_INVOKER_SA="${TASK_INVOKER_SA}"
@@ -417,7 +460,7 @@ jobs:
             --image "${DEPLOY_IMAGE}" \
             --allow-unauthenticated \
             --port 8080 \
-            --set-env-vars "BIQ_ENV=prod,BIQ_ORG_STORE=firestore,BIQ_ROLES_STORE=firestore,GCP_PROJECT_ID=${{ vars.GCP_PROJECT_ID }},GOOGLE_CLOUD_PROJECT=${{ vars.GCP_PROJECT_ID }},BIQ_ONBOARD_USER=${{ secrets.BIQ_ONBOARD_USER }},BIQ_ONBOARD_PASSWORD=${{ secrets.BIQ_ONBOARD_PASSWORD }},BIQ_ONBOARD_SESSION_SECRET=${{ secrets.BIQ_ONBOARD_SESSION_SECRET }},BIQ_ONBOARD_S2S_SECRET=${{ secrets.BIQ_ONBOARD_S2S_SECRET }}${LEGACY_CALLBACK_ENV},BIQ_CLOUD_TASKS_QUEUE=club-theme-generation,GCP_TASKS_QUEUE=club-theme-generation,GCP_TASKS_LOCATION=europe-west1,GCP_THEME_JOB_NAME=club-theme-generation,GCP_TASK_INVOKER_SA=${TASK_INVOKER_SA},BIQ_ONBOARD_CALLBACK_URL=${{ vars.BIQ_ONBOARD_CALLBACK_URL }},BIQ_METHODOLOGY_URL=https://biq-methodology-staging-859603579451.europe-west1.run.app,BIQ_SEASON_PLAN_URL=https://biq-season-plan-staging-859603579451.europe-west1.run.app,BIQ_APP_URL=https://biq-app-staging-859603579451.europe-west1.run.app" \
+            --set-env-vars "BIQ_ENV=prod,BIQ_ORG_STORE=firestore,BIQ_ROLES_STORE=firestore,GCP_PROJECT_ID=${{ vars.GCP_PROJECT_ID }},GOOGLE_CLOUD_PROJECT=${{ vars.GCP_PROJECT_ID }},BIQ_ONBOARD_USER=${{ secrets.BIQ_ONBOARD_USER }},BIQ_ONBOARD_PASSWORD=${{ secrets.BIQ_ONBOARD_PASSWORD }},BIQ_ONBOARD_SESSION_SECRET=${{ secrets.BIQ_ONBOARD_SESSION_SECRET }},BIQ_ONBOARD_S2S_SECRET=${{ secrets.BIQ_ONBOARD_S2S_SECRET }}${LEGACY_CALLBACK_ENV},BIQ_CLOUD_TASKS_QUEUE=club-theme-generation,GCP_TASKS_QUEUE=club-theme-generation,GCP_TASKS_LOCATION=europe-west1,GCP_THEME_JOB_NAME=club-theme-generation,GCP_TASK_INVOKER_SA=${TASK_INVOKER_SA},BIQ_ONBOARD_CALLBACK_URL=${{ vars.BIQ_ONBOARD_CALLBACK_URL }},BIQ_METHODOLOGY_URL=${ONBOARD_METHODOLOGY_URL:-https://biq-methodology-staging-859603579451.europe-west1.run.app},BIQ_SEASON_PLAN_URL=${ONBOARD_SEASON_PLAN_URL:-https://biq-season-plan-staging-859603579451.europe-west1.run.app},BIQ_APP_URL=${ONBOARD_APP_URL:-https://biq-app-staging-859603579451.europe-west1.run.app}" \
             --set-secrets "BIQ_INTERNAL_TOKEN=BIQ_INTERNAL_TOKEN:${INTERNAL_TOKEN_VERSION},BIQ_EMBED_JWT_SECRET=BIQ_EMBED_JWT_SECRET:${PINNED_EMBED_VERSION}${CALLBACK_SECRET_MAPPING}" \
             --service-account "${DEFAULT_SA}" "${candidate_flags[@]}"
 
@@ -439,13 +482,14 @@ jobs:
             URL="$(jq -er --arg tag "${CANDIDATE_TAG}" \
               '.status.traffic[] | select(.tag == $tag and (.percent // 0) == 0) | .url' <<< "$route")"
             echo "Candidate revision URL: ${URL}" >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$TARGET_ENV" = staging ]; then
+          else
             # After a preview, Cloud Run can retain its pin to the old revision.
             revision="$(gcloud run services describe "${RUN_SERVICE}" --project "${PROJECT_ID}" \
               --region europe-west1 --format='value(status.latestCreatedRevisionName)')"
             image="$(gcloud run revisions describe "$revision" --project "${PROJECT_ID}" \
               --region europe-west1 --format='value(status.imageDigest)')"
             test "$image" = "$DEPLOY_IMAGE"
+            echo "ONBOARD_STAGING_REVISION=$revision" >> "$GITHUB_ENV"
             gcloud run services update-traffic "${RUN_SERVICE}" --project "${PROJECT_ID}" \
               --region europe-west1 --to-revisions "$revision=100"
             serving="$(gcloud run services describe "${RUN_SERVICE}" --project "${PROJECT_ID}" \
@@ -465,3 +509,32 @@ jobs:
             sleep 10
           done
           exit 1
+
+      - name: Record verified canonical staging receipt
+        if: >-
+          inputs.env == 'staging' && inputs.candidate_pr == '' &&
+          vars.GCP_PROJECT_ID == 'spain-nextgen-staging' &&
+          vars.GCP_RUN_SERVICE == 'biq-onboard-staging'
+        run: |
+          set -euo pipefail
+          digest="${DEPLOY_IMAGE##*@}"
+          [[ "$CHECKED_OUT_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$ONBOARD_STAGING_REVISION" =~ ^biq-onboard-staging-[a-z0-9-]+$ ]]
+          jq -n --arg sha "$CHECKED_OUT_SHA" --arg revision "$ONBOARD_STAGING_REVISION" \
+            --arg digest "$digest" --arg run "$GITHUB_RUN_ID" \
+            '{source_sha: $sha, revision: $revision, image_digest: $digest,
+              run_id: ($run | tonumber), environment: "staging",
+              project: "spain-nextgen-staging", service: "biq-onboard-staging", smoke_passed: true}' \
+            > "$RUNNER_TEMP/deploy-receipt.json"
+
+      - name: Upload verified canonical staging receipt
+        if: >-
+          inputs.env == 'staging' && inputs.candidate_pr == '' &&
+          vars.GCP_PROJECT_ID == 'spain-nextgen-staging' &&
+          vars.GCP_RUN_SERVICE == 'biq-onboard-staging'
+        uses: actions/upload-artifact@v4
+        with:
+          name: onboard-staging-promotion-receipt
+          path: ${{ runner.temp }}/deploy-receipt.json
+          if-no-files-found: error

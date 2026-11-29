@@ -1,0 +1,22 @@
+name: Deploy Onboard Production
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  actions: read
+  contents: read
+  deployments: write
+  id-token: write
+  pull-requests: read
+
+jobs:
+  production:
+    if: github.event.release.prerelease == false
+    uses: ./.github/workflows/deploy.yml
+    with:
+      env: production
+      ref: ${{ github.sha }}
+      confirm: DEPLOY-PRODUCTION
+    secrets: inherit

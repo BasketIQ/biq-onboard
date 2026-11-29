@@ -198,15 +198,18 @@ jobs:
           PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           CALLBACK_SECRET_VERSION: ${{ vars.BIQ_THEME_JOB_RESULT_TOKEN_VERSION }}
           EMBED_SECRET_VERSION: ${{ vars.BIQ_EMBED_JWT_SECRET_VERSION }}
+          ONBOARD_S2S_VERSION: ${{ vars.BIQ_ONBOARD_S2S_SECRET_VERSION }}
         run: |
           set -euo pipefail
           bash scripts/identity_runtime_secrets.sh >> "$GITHUB_ENV"
-          if [ "$TARGET_ENV" = staging ]; then
-            for spec in "BIQ_THEME_JOB_RESULT_TOKEN:${CALLBACK_SECRET_VERSION}" "BIQ_EMBED_JWT_SECRET:${EMBED_SECRET_VERSION}"; do
-              STATE="$(gcloud secrets versions describe "${spec#*:}" --secret="${spec%:*}" --project="$PROJECT_ID" --format='value(state)')"
-              test "$STATE" = ENABLED
-            done
+          specs=("BIQ_THEME_JOB_RESULT_TOKEN:${CALLBACK_SECRET_VERSION}" "BIQ_EMBED_JWT_SECRET:${EMBED_SECRET_VERSION}")
+          if [ "$TARGET_ENV" = production ]; then
+            specs+=("BIQ_ONBOARD_S2S_SECRET:${ONBOARD_S2S_VERSION}")
           fi
+          for spec in "${specs[@]}"; do
+            STATE="$(gcloud secrets versions describe "${spec#*:}" --secret="${spec%:*}" --project="$PROJECT_ID" --format='value(state)')"
+            test "$STATE" = ENABLED
+          done
 
       - uses: actions/setup-python@v5
         with:
@@ -392,14 +395,13 @@ jobs:
           # before deploying. Missing config must not produce a silently
           # broken deployment.
           REQUIRED_VARS=(
-            "BIQ_ONBOARD_S2S_SECRET=${{ secrets.BIQ_ONBOARD_S2S_SECRET }}"
             "BIQ_ONBOARD_CALLBACK_URL=${{ vars.BIQ_ONBOARD_CALLBACK_URL }}"
             "GCP_PROJECT_ID=${{ vars.GCP_PROJECT_ID }}"
           )
-          LEGACY_CALLBACK_ENV=""
-          if [ "${{ inputs.env }}" != staging ]; then
-            REQUIRED_VARS+=("BIQ_THEME_JOB_RESULT_TOKEN=${{ secrets.BIQ_THEME_JOB_RESULT_TOKEN }}")
-            LEGACY_CALLBACK_ENV=",BIQ_THEME_JOB_RESULT_TOKEN=${{ secrets.BIQ_THEME_JOB_RESULT_TOKEN }}"
+          ONBOARD_S2S_ENV=""
+          if [ "${{ inputs.env }}" = staging ]; then
+            REQUIRED_VARS+=("BIQ_ONBOARD_S2S_SECRET=${{ secrets.BIQ_ONBOARD_S2S_SECRET }}")
+            ONBOARD_S2S_ENV=",BIQ_ONBOARD_S2S_SECRET=${{ secrets.BIQ_ONBOARD_S2S_SECRET }}"
           fi
           for var_pair in "${REQUIRED_VARS[@]}"; do
             var_name="${var_pair%%=*}"
@@ -460,7 +462,7 @@ jobs:
             --image "${DEPLOY_IMAGE}" \
             --allow-unauthenticated \
             --port 8080 \
-            --set-env-vars "BIQ_ENV=prod,BIQ_ORG_STORE=firestore,BIQ_ROLES_STORE=firestore,GCP_PROJECT_ID=${{ vars.GCP_PROJECT_ID }},GOOGLE_CLOUD_PROJECT=${{ vars.GCP_PROJECT_ID }},BIQ_ONBOARD_USER=${{ secrets.BIQ_ONBOARD_USER }},BIQ_ONBOARD_PASSWORD=${{ secrets.BIQ_ONBOARD_PASSWORD }},BIQ_ONBOARD_SESSION_SECRET=${{ secrets.BIQ_ONBOARD_SESSION_SECRET }},BIQ_ONBOARD_S2S_SECRET=${{ secrets.BIQ_ONBOARD_S2S_SECRET }}${LEGACY_CALLBACK_ENV},BIQ_CLOUD_TASKS_QUEUE=club-theme-generation,GCP_TASKS_QUEUE=club-theme-generation,GCP_TASKS_LOCATION=europe-west1,GCP_THEME_JOB_NAME=club-theme-generation,GCP_TASK_INVOKER_SA=${TASK_INVOKER_SA},BIQ_ONBOARD_CALLBACK_URL=${{ vars.BIQ_ONBOARD_CALLBACK_URL }},BIQ_METHODOLOGY_URL=${ONBOARD_METHODOLOGY_URL:-https://biq-methodology-staging-859603579451.europe-west1.run.app},BIQ_SEASON_PLAN_URL=${ONBOARD_SEASON_PLAN_URL:-https://biq-season-plan-staging-859603579451.europe-west1.run.app},BIQ_APP_URL=${ONBOARD_APP_URL:-https://biq-app-staging-859603579451.europe-west1.run.app}" \
+            --set-env-vars "BIQ_ENV=prod,BIQ_ORG_STORE=firestore,BIQ_ROLES_STORE=firestore,GCP_PROJECT_ID=${{ vars.GCP_PROJECT_ID }},GOOGLE_CLOUD_PROJECT=${{ vars.GCP_PROJECT_ID }},BIQ_ONBOARD_USER=${{ secrets.BIQ_ONBOARD_USER }},BIQ_ONBOARD_PASSWORD=${{ secrets.BIQ_ONBOARD_PASSWORD }},BIQ_ONBOARD_SESSION_SECRET=${{ secrets.BIQ_ONBOARD_SESSION_SECRET }}${ONBOARD_S2S_ENV},BIQ_CLOUD_TASKS_QUEUE=club-theme-generation,GCP_TASKS_QUEUE=club-theme-generation,GCP_TASKS_LOCATION=europe-west1,GCP_THEME_JOB_NAME=club-theme-generation,GCP_TASK_INVOKER_SA=${TASK_INVOKER_SA},BIQ_ONBOARD_CALLBACK_URL=${{ vars.BIQ_ONBOARD_CALLBACK_URL }},BIQ_METHODOLOGY_URL=${ONBOARD_METHODOLOGY_URL:-https://biq-methodology-staging-859603579451.europe-west1.run.app},BIQ_SEASON_PLAN_URL=${ONBOARD_SEASON_PLAN_URL:-https://biq-season-plan-staging-859603579451.europe-west1.run.app},BIQ_APP_URL=${ONBOARD_APP_URL:-https://biq-app-staging-859603579451.europe-west1.run.app}" \
             --set-secrets "BIQ_INTERNAL_TOKEN=BIQ_INTERNAL_TOKEN:${INTERNAL_TOKEN_VERSION},BIQ_EMBED_JWT_SECRET=BIQ_EMBED_JWT_SECRET:${PINNED_EMBED_VERSION}${CALLBACK_SECRET_MAPPING}" \
             --service-account "${DEFAULT_SA}" "${candidate_flags[@]}"
 

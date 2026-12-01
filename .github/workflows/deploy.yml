@@ -396,6 +396,8 @@ jobs:
           # carries the same contract; a floating ref silently splits the
           # mesh on rotation). Required per GitHub Environment.
           INTERNAL_TOKEN_VERSION: ${{ vars.BIQ_INTERNAL_TOKEN_VERSION }}
+          BIQ_APP_PRIVATE_NETWORK: ${{ vars.BIQ_APP_PRIVATE_NETWORK }}
+          BIQ_APP_PRIVATE_SUBNET: ${{ vars.BIQ_APP_PRIVATE_SUBNET }}
         run: |
           # C14: Fail-closed — validate all required env vars are non-empty
           # before deploying. Missing config must not produce a silently
@@ -481,7 +483,12 @@ jobs:
           else
             PUBLIC_ACCESS=--allow-unauthenticated
           fi
-          gcloud run deploy "${RUN_SERVICE}" \
+          network_args=()
+          if [ "${{ inputs.env }}" = production ]; then
+            [[ "${ONBOARD_APP_URL:-}" =~ ^https://biq-app-[0-9]+[.]europe-west1[.]run[.]app$ ]] || exit 1
+            network_args=(--network "${BIQ_APP_PRIVATE_NETWORK:?}" --subnet "${BIQ_APP_PRIVATE_SUBNET:?}" --vpc-egress private-ranges-only)
+          fi
+          gcloud run deploy "${RUN_SERVICE}" ${network_args[@]+"${network_args[@]}"} \
             --project "${PROJECT_ID}" \
             --region europe-west1 \
             --platform managed \

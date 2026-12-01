@@ -867,7 +867,7 @@ def _catalog_selection(client, club_id: str, count: int = 2) -> dict:
     r = client.get(f"/api/admin/clubs/{club_id}/teams/catalogue")
     assert r.status_code == 200
     data = r.json()
-    assert data["limit"] == 5
+    assert data["limit"] == 25
     return {"teams": [
         {"id": row["id"], "name": f"Equipo {index}"}
         for index, row in enumerate(data["items"][:count], start=1)
@@ -1003,9 +1003,9 @@ def test_reseed_preserves_roster(admin_client):
     ]
 
 
-def test_reseed_rejects_more_than_five_or_unknown_catalogue_entries(admin_client):
+def test_reseed_rejects_more_than_twenty_five_or_unknown_catalogue_entries(admin_client):
     admin_client.post("/api/admin/clubs", json={"id": "club_limit", "name": "Club Limit"})
-    too_many = _catalog_selection(admin_client, "club_limit", 6)
+    too_many = _catalog_selection(admin_client, "club_limit", 26)
     assert admin_client.post(
         "/api/admin/clubs/club_limit/teams/reseed", json=too_many,
     ).status_code == 422

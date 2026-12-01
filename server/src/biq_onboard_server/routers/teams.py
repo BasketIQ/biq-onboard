@@ -34,7 +34,7 @@ class CatalogueChoice(BaseModel):
 
 class CatalogueSelection(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    teams: list[CatalogueChoice] = Field(min_length=1, max_length=5)
+    teams: list[CatalogueChoice] = Field(min_length=1, max_length=25)
 
 
 def _s2s_secret() -> str | None:
@@ -246,12 +246,12 @@ def get_team_catalogue(club_id: str, request: Request) -> dict:
     return {"items": [
         {key: row[key] for key in ("id", "category", "gender", "label")}
         for row in build_team_catalog(slug, year)
-    ], "limit": 5}
+    ], "limit": 25}
 
 
 @router.post("/reseed", dependencies=[Depends(_require_teams_manage)])
 def reseed_teams(club_id: str, payload: CatalogueSelection, request: Request) -> dict:
-    """An explicit one-to-five selection, committed atomically by App."""
+    """An explicit selection of up to 25 teams, committed atomically by App."""
     actor = _require_teams_manage(request, club_id)
     registry = org.get_registry()
     club = registry.get_club(club_id)

@@ -54,7 +54,7 @@ class HttpTeamAuthority:
                 raise HTTPException(response.status_code, code)
             raise HTTPException(503, "club_team_authority_unavailable")
         if (not isinstance(data, dict) or data.get("club_id") != club_id
-                or type(data.get("limit")) is not int or data["limit"] != 5
+                or type(data.get("limit")) is not int or data["limit"] not in (5, 25)
                 or type(data.get("revision")) is not int or data["revision"] < 0
                 or type(data.get("active_count")) is not int or data["active_count"] < 0
                 or not isinstance(data.get("teams"), list) or len(data["teams"]) != len(patches)
@@ -90,11 +90,11 @@ class MemoryTeamAuthority:
                 key for key, team in before.items() if not team.archived
             }
             count = sum(not team.archived for team in after.values())
-            if added and count > 5:
+            if added and count > 25:
                 raise HTTPException(409, "club_team_limit_reached")
             for patch in patches:
                 registry.upsert_team(after[patch["id"]])
-            return {"club_id": club_id, "limit": 5, "active_count": count, "revision": 0,
+            return {"club_id": club_id, "limit": 25, "active_count": count, "revision": 0,
                     "created_team_ids": sorted(set(after) - set(before)),
                     "teams": [after[patch["id"]].model_dump(mode="json") for patch in patches]}
 

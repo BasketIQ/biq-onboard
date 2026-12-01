@@ -80,7 +80,7 @@ def seed_club_team_catalog(
     """Create an explicit selection, never overwrite an existing authored team."""
     catalog = {row["id"]: row for row in build_team_catalog(catalog_slug, season_year)}
     selected = {row["id"]: row["name"] for row in selection}
-    if not 1 <= len(selection) <= 5 or len(selected) != len(selection) or set(selected) - set(catalog):
+    if not 1 <= len(selection) <= 25 or len(selected) != len(selection) or set(selected) - set(catalog):
         raise HTTPException(422, "invalid_catalog_selection")
     patches = [{
         "id": key, "club_id": club_id, "name": name,

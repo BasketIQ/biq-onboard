@@ -168,7 +168,7 @@ def create_my_club(payload: ClubSelfCreate, request: Request) -> dict:
             detail="No se pudo crear el club",
         ) from exc
 
-    # Beta clubs start empty; the Director explicitly chooses at most five.
+    # App provisions the default teams after binding the director membership.
     teams_seeded = 0
 
     # B9/B10: if website present, enqueue theme generation asynchronously.

@@ -1848,6 +1848,9 @@ test('guided existing user chooses a session profile and can open the creation f
   await root.getByRole('button',{name:'Atrás',exact:true}).click();
   await clubTeam.check();
   await root.locator('[data-guided-confirm]').click();await page.waitForFunction(()=>document.querySelector('biq-onboard-app')._entryIntent?.emitted);
+  const calls = log.map(x => new URL(x.url, 'https://test.invalid').pathname);
+  const activate = calls.indexOf('/api/context/v1/activate');
+  assert.ok(activate >= 0 && calls.indexOf('/api/context/v1/active') > activate);
   assert.equal(JSON.parse(log.find(x=>x.url.includes('/work-mode')).postData).team_id,'t1');
  }finally{await browser.close();}
 });

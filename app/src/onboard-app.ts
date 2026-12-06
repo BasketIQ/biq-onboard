@@ -1838,7 +1838,9 @@ class BiqOnboardApp extends HTMLElement {
   }
 
   private async _postActivate(kind: 'personal' | 'club', clubId?: string): Promise<void> {
-    if(this._guidedEntries!==null){
+    // Only probe for reuse when bootstrap or the shell reports a context.
+    // The first activation still reads back the live epoch in _focusWorkMode.
+    if (this._guidedEntries !== null && (this._bootstrap?.active || this._context)) {
       const response=await fetch('/api/context/v1/active',{credentials:'include',cache:'no-store'});
       if(response.ok){const {context}=await response.json();if(context?.owner_scope?.kind===kind && (kind==='personal'||context.owner_scope.club_id===clubId))return;}
     }

@@ -412,7 +412,9 @@ def test_ported_mail_uses_same_branded_cid_and_provider_idempotency(monkeypatch,
         raise RuntimeError("sensitive provider diagnostics")
 
     monkeypatch.setattr(mail.httpx, "post", fail)
-    assert mail.send(invite.address, subject, html, sender="sender@example.test",
-                     idempotency_key="test-key", api_key="synthetic") == {"ok": False}
+    result = mail.send(invite.address, subject, html, sender="sender@example.test",
+                       idempotency_key="test-key", api_key="synthetic")
+    assert result["ok"] is False
+    assert result["failure"].fields() == {"phase": "provider", "reason": "operation_failed"}
     assert "sensitive provider diagnostics" not in caplog.text
     assert invite.address not in caplog.text

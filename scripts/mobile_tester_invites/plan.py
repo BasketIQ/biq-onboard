@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
+from .diagnostics import InviteError
 from .mail_copy import render_email
 from .locales import normalize_locale
 
@@ -18,10 +19,6 @@ _MAX_ATTESTATION_AGE = timedelta(hours=12)
 _EMAIL = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 _ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _VERSION = re.compile(r"[0-9][0-9. ()-]{0,39}")
-
-
-class InviteError(ValueError):
-    """Fixed diagnostic codes safe to show in a workflow."""
 
 
 @dataclass(frozen=True)

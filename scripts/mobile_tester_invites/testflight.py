@@ -9,6 +9,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from .diagnostics import InviteError
+
 _API = "https://api.appstoreconnect.apple.com"
 _TESTFLIGHT_HELP = "https://testflight.apple.com/"
 _ELIGIBLE_TESTER_STATES = {"INVITED", "ACCEPTED", "INSTALLED"}
@@ -18,12 +20,8 @@ _APP_ID = re.compile(r"[0-9]+")
 _RESOURCE_ID = re.compile(r"[a-zA-Z0-9-]+")
 
 
-class TestFlightResolutionError(ValueError):
+class TestFlightResolutionError(InviteError):
     """Only fixed reason codes cross the adapter boundary."""
-
-    def __init__(self, code: str):
-        super().__init__(code)
-        self.code = code
 
 
 @dataclass(frozen=True)
@@ -41,9 +39,9 @@ def _get(client: httpx.Client, resource: str) -> dict:
     except httpx.RequestError:
         raise TestFlightResolutionError("testflight_unavailable") from None
     if response.status_code in {401, 403}:
-        raise TestFlightResolutionError("testflight_permission_denied")
+        raise TestFlightResolutionError("testflight_permission_denied", http_status=response.status_code)
     if response.status_code != 200:
-        raise TestFlightResolutionError("testflight_unavailable")
+        raise TestFlightResolutionError("testflight_unavailable", http_status=response.status_code)
     try:
         result = response.json()
     except ValueError:

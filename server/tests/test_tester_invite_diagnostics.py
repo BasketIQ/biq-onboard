@@ -96,3 +96,16 @@ def test_provider_retains_retry_semantics_with_redacted_status(monkeypatch):
                        idempotency_key=_PRIVATE, api_key=_PRIVATE)
     assert result["ok"] is False
     assert result["failure"].fields() == {"phase": "provider", "reason": "http_error", "http_status": 429}
+
+
+def test_unexpected_redirect_is_not_followed_or_disclosed(monkeypatch, capsys):
+    monkeypatch.setenv("INVITE_ROSTER_SECRET", "projects/sensitive-payload/secrets/PRIVATE_RESOURCE/versions/2")
+
+    def get(*args, **kwargs):
+        assert kwargs["allow_redirects"] is False
+        response = _requests_failure(302)
+        response.headers["Location"] = "https://private.test/resource"
+        return response
+
+    _assert_cli(monkeypatch, capsys, lambda: cli._secret(SimpleNamespace(get=get), "INVITE_ROSTER_SECRET"),
+                phase="secret_manager.roster", reason="unexpected_http_redirect", status=302)

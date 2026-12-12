@@ -70,15 +70,21 @@ def _session(scope: str):
     return AuthorizedSession(credentials)
 
 
+def _google_json(session, url: str) -> dict:
+    response = session.get(url, timeout=10, allow_redirects=False)
+    if 300 <= response.status_code < 400:
+        raise InviteError("unexpected_http_redirect", http_status=response.status_code)
+    response.raise_for_status()
+    return response.json()
+
+
 def _secret(session, variable: str) -> bytes:
     with report_phase(_SECRET_PHASES[variable]):
         name = os.environ.get(variable, "")
         if not re.fullmatch(r"projects/[a-z0-9-]+/secrets/[A-Z0-9_]+/versions/[1-9][0-9]*", name):
             raise InviteError("missing_or_unpinned_secret_reference")
-        response = session.get(f"https://secretmanager.googleapis.com/v1/{name}:access",
-                               timeout=10, allow_redirects=False)
-        response.raise_for_status()
-        return base64.b64decode(response.json()["payload"]["data"], validate=True)
+        document = _google_json(session, f"https://secretmanager.googleapis.com/v1/{name}:access")
+        return base64.b64decode(document["payload"]["data"], validate=True)
 
 
 def _asc_client(secret: dict):
@@ -107,13 +113,8 @@ def _resolve(platform, environment, version, channel, recipients, *, cloud):
             with _asc_client(json.loads(secret)) as client:
                 return ios.resolve(environment, version, targets=targets, recipients=recipients, client=client)
     with report_phase("play"), _session(_PLAY_SCOPE) as session:
-        def get_json(url):
-            response = session.get(url, timeout=10, allow_redirects=False)
-            response.raise_for_status()
-            return response.json()
-
         return resolve_play(environment, version, verified_version=channel["version"],
-                            verified_name=channel.get("name"), get_json=get_json)
+                            verified_name=channel.get("name"), get_json=partial(_google_json, session))
 
 
 def run() -> int:
@@ -136,7 +137,7 @@ def run() -> int:
             roster = json.loads(secret)
         key = _secret(cloud, "INVITE_HMAC_SECRET")
         if len(key) < 32:
-            raise InviteError("invalid_approval_key")
+            raise PhaseFailure("secret_manager.approval", "invalid_approval_key")
         with report_phase("plan"):
             plan = make_plan(roster, environment=environment, platform=platform, selection=selection,
                              versions=versions, resolve=partial(_resolve, cloud=cloud))
@@ -151,9 +152,11 @@ def run() -> int:
             raise InviteError("send_requires_matching_preview")
         if not sender:
             raise InviteError("missing_approved_sender")
-        resend_key = _secret(cloud, "INVITE_RESEND_SECRET").decode().strip()
-        if not resend_key:
-            raise InviteError("missing_resend_key")
+        resend_key = _secret(cloud, "INVITE_RESEND_SECRET")
+        with report_phase("secret_manager.provider"):
+            resend_key = resend_key.decode().strip()
+            if not resend_key:
+                raise InviteError("missing_resend_key")
         with report_phase("ledger.setup"):
             from google.cloud import storage
 

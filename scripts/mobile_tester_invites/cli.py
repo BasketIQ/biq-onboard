@@ -81,9 +81,16 @@ def _google_json(session, url: str) -> dict:
 def _secret(session, variable: str) -> bytes:
     with report_phase(_SECRET_PHASES[variable]):
         name = os.environ.get(variable, "")
-        if not re.fullmatch(r"projects/[a-z0-9-]+/secrets/[A-Z0-9_]+/versions/[1-9][0-9]*", name):
+        resource = re.fullmatch(
+            r"projects/[a-z0-9-]+(?:/locations/(?P<region>[a-z][a-z0-9-]*))?"
+            r"/secrets/[A-Z0-9_]+/versions/[1-9][0-9]*",
+            name,
+        )
+        if resource is None:
             raise InviteError("missing_or_unpinned_secret_reference")
-        document = _google_json(session, f"https://secretmanager.googleapis.com/v1/{name}:access")
+        region = resource.group("region")
+        endpoint = f"secretmanager.{region}.rep.googleapis.com" if region else "secretmanager.googleapis.com"
+        document = _google_json(session, f"https://{endpoint}/v1/{name}:access")
         return base64.b64decode(document["payload"]["data"], validate=True)
 
 

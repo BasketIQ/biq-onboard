@@ -109,3 +109,18 @@ def test_unexpected_redirect_is_not_followed_or_disclosed(monkeypatch, capsys):
 
     _assert_cli(monkeypatch, capsys, lambda: cli._secret(SimpleNamespace(get=get), "INVITE_ROSTER_SECRET"),
                 phase="secret_manager.roster", reason="unexpected_http_redirect", status=302)
+
+
+def test_regional_manifest_access_uses_its_regional_endpoint(monkeypatch):
+    reference = "projects/fixture/locations/europe-west1/secrets/ASC_FIXTURE/versions/2"
+    monkeypatch.setenv("INVITE_ASC_SECRET", reference)
+
+    def get(url, **kwargs):
+        assert url == f"https://secretmanager.europe-west1.rep.googleapis.com/v1/{reference}:access"
+        assert kwargs["allow_redirects"] is False
+        return SimpleNamespace(
+            status_code=200, raise_for_status=lambda: None,
+            json=lambda: {"payload": {"data": "e30="}},
+        )
+
+    assert cli._secret(SimpleNamespace(get=get), "INVITE_ASC_SECRET") == b"{}"

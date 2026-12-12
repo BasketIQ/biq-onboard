@@ -33,6 +33,19 @@ class TestFlightTarget:
     group_id: str
 
 
+# Reuse the exact fields selections when validating the local signer's scope.
+APP_FIELDS = ("fields[apps]", "bundleId")
+GROUP_FIELDS = ("fields[betaGroups]", "isInternalGroup,publicLinkEnabled")
+TESTER_FIELDS = ("fields[betaTesters]", "email,inviteType,state")
+BUILD_FIELDS = ("fields[builds]", "version,expired,processingState,buildAudienceType")
+RELEASE_FIELDS = ("fields[preReleaseVersions]", "version,platform")
+DETAIL_FIELDS = ("fields[buildBetaDetails]", "internalBuildState")
+
+
+def _fields(path: str, fields: tuple[str, str]) -> str:
+    return f"{path}?{fields[0]}={fields[1]}"
+
+
 def _get(client: httpx.Client, resource: str) -> dict:
     try:
         response = client.get(_API + resource, timeout=10.0, follow_redirects=False)
@@ -104,7 +117,7 @@ def _check_recipients(client: httpx.Client, group: str, recipients: Sequence[str
         raise TestFlightResolutionError("testflight_recipients_required")
     expected = {email.strip().casefold() for email in recipients}
     matched = set()
-    for _, tester in _list(client, f"{group}/betaTesters?fields[betaTesters]=email,inviteType,state", "betaTesters"):
+    for _, tester in _list(client, _fields(f"{group}/betaTesters", TESTER_FIELDS), "betaTesters"):
         email = tester.get("email")
         if not isinstance(email, str) or email.strip().casefold() not in expected:
             continue
@@ -121,7 +134,7 @@ def _check_recipients(client: httpx.Client, group: str, recipients: Sequence[str
 
 
 def _build_versions(client: httpx.Client, group: str, requested: str | None):
-    resource = f"{group}/builds?fields[builds]=version,expired,processingState,buildAudienceType"
+    resource = _fields(f"{group}/builds", BUILD_FIELDS)
     for entry, build in _list(client, resource, "builds"):
         number = build.get("version")
         if (
@@ -137,7 +150,7 @@ def _build_versions(client: httpx.Client, group: str, requested: str | None):
         if not isinstance(build_id, str) or not _RESOURCE_ID.fullmatch(build_id):
             raise TestFlightResolutionError("testflight_invalid_response")
         path = f"/v1/builds/{build_id}"
-        release = _get(client, f"{path}/preReleaseVersion?fields[preReleaseVersions]=version,platform")
+        release = _get(client, _fields(f"{path}/preReleaseVersion", RELEASE_FIELDS))
         release_attributes = _attributes(release.get("data"), "preReleaseVersions")
         marketing = release_attributes.get("version")
         if release_attributes.get("platform") != "IOS":
@@ -147,7 +160,7 @@ def _build_versions(client: httpx.Client, group: str, requested: str | None):
         version = f"{marketing} ({number})"
         if requested is not None and requested != version:
             continue
-        details = _get(client, f"{path}/buildBetaDetail?fields[buildBetaDetails]=internalBuildState")
+        details = _get(client, _fields(f"{path}/buildBetaDetail", DETAIL_FIELDS))
         if _attributes(details.get("data"), "buildBetaDetails").get("internalBuildState") == "IN_BETA_TESTING":
             yield version
 
@@ -181,11 +194,11 @@ def resolve(
         raise TestFlightResolutionError("testflight_invalid_version")
 
     app = f"/v1/apps/{target.app_id}"
-    app_attributes = _attributes(_get(client, f"{app}?fields[apps]=bundleId").get("data"), "apps")
+    app_attributes = _attributes(_get(client, _fields(app, APP_FIELDS)).get("data"), "apps")
     if app_attributes.get("bundleId") != target.bundle_id:
         raise TestFlightResolutionError("testflight_app_mismatch")
 
-    groups = _list(client, f"{app}/betaGroups?fields[betaGroups]=isInternalGroup,publicLinkEnabled", "betaGroups")
+    groups = _list(client, _fields(f"{app}/betaGroups", GROUP_FIELDS), "betaGroups")
     matches = [group for entry, group in groups if entry.get("id") == target.group_id]
     if (
         len(matches) != 1

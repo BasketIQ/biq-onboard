@@ -90,25 +90,23 @@ def _local_signer(cfg):
     return sign
 
 
-def _secret_command(environment, project, location):
+def _secret_command(environment, project):
     command = [
         "gcloud", "secrets", "versions", "add",
         f"BIQ_ONBOARD_INVITES_{environment.upper()}_ASC",
         f"--project={project}", "--data-file=-", "--quiet", "--format=value(name)",
     ]
-    if location:
-        command.append(f"--location={location}")
     return command
 
 
-def _add_secret_version(*, bundle, environment, project, location):
+def _add_secret_version(*, bundle, environment, project):
     if bundle["environment"] != environment:
         raise ValueError("wrong_asc_secret_environment")
     payload = json.dumps(bundle, separators=(",", ":"), ensure_ascii=True).encode()
     if len(payload) > asc_auth.MAX_PACKAGE_BYTES:
         raise ValueError("testflight_token_bundle_too_large")
     result = subprocess.run(
-        _secret_command(environment, project, location),
+        _secret_command(environment, project),
         input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         check=True, timeout=30,
     )
@@ -128,10 +126,9 @@ def main(argv=None):
     parser.add_argument("--version", help="Exact optional label, e.g. '0.1.5 (9)'")
     parser.add_argument("--publish", action="store_true", help="Add one version to the existing environment-specific secret")
     parser.add_argument("--project", help="Secret Manager project for --publish")
-    parser.add_argument("--location", help="Location for a regional Secret Manager secret")
     args = parser.parse_args(argv)
-    if args.publish != bool(args.project) or (args.location and not args.publish):
-        parser.error("--publish requires --project; --location applies only to --publish")
+    if args.publish != bool(args.project):
+        parser.error("--publish requires --project")
 
     try:
         roster = json.loads(args.roster.read_text())
@@ -149,14 +146,14 @@ def main(argv=None):
         )
         if args.publish:
             secret_version = _add_secret_version(
-                bundle=bundle, environment=args.environment, project=args.project, location=args.location,
+                bundle=bundle, environment=args.environment, project=args.project,
             )
             print(f"ASC token bundle written to Secret Manager version {secret_version}.")
         print(f"TestFlight {args.environment}: {resolved}; {len(bundle['requests'])} scoped GETs; "
               f"expires at Unix time {bundle['expires_at']}.")
         return 0
     except testflight.TestFlightResolutionError as error:
-        print(f"Apple token preparation failed ({error.code}).")
+        print(f"Apple token preparation failed ({error.reason}).")
     except (OSError, ValueError, KeyError, TypeError, ImportError, subprocess.SubprocessError):
         print("Apple token preparation failed. Check local configuration and, for publish, Secret Manager access.")
     return 1

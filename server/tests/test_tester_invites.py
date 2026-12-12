@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from mobile_tester_invites import mail, cli
+from mobile_tester_invites import asc_auth, mail, cli
 from mobile_tester_invites.plan import (
     InviteError, approval_code, deliver, make_plan, render_invitation, summary,
 )
@@ -262,7 +262,7 @@ def test_cli_auto_dual_from_read_only_store_doubles_to_mocked_delivery(monkeypat
         return {
             "INVITE_ROSTER_SECRET": json.dumps(roster).encode(),
             "INVITE_HMAC_SECRET": KEY,
-            "INVITE_ASC_SECRET": b'{"issuer_id":"synthetic"}',
+            "INVITE_ASC_SECRET": b'{"schema":1}',
             "INVITE_RESEND_SECRET": b"synthetic-resend",
         }[name]
 
@@ -287,7 +287,14 @@ def test_cli_auto_dual_from_read_only_store_doubles_to_mocked_delivery(monkeypat
 
     monkeypatch.setattr(cli, "_session", lambda scope: PlaySession(transport=httpx.MockTransport(play)))
     monkeypatch.setattr(cli, "_secret", secret)
-    monkeypatch.setattr(cli, "_asc_client", lambda credentials: fake_apple(apple))
+    def scoped_client(bundle, *, environment, target):
+        assert bundle == {"schema": 1}
+        assert environment == "staging"
+        assert target.bundle_id == "com.chispahoop.app.staging"
+        assert target.app_id == "123" and target.group_id == "private-group"
+        return fake_apple(apple)
+
+    monkeypatch.setattr(asc_auth, "scoped_asc_client", scoped_client)
     assert cli.run() == 0
     preview = capsys.readouterr().out
     assert '"android+ios": 1' in preview
@@ -375,6 +382,7 @@ def test_workflow_uses_only_the_fixed_local_runner_pool():
     ]
     assert not re.search(r"^    (uses|needs|strategy):", jobs, flags=re.M)
     assert "ubuntu-latest" not in jobs and "pick-runner" not in jobs
+    assert "PyJWT" not in jobs
     assert "if: github.ref == 'refs/heads/main'" in jobs
     assert jobs.index("ci_python_venv.sh create") < jobs.index("python -m pip install")
     assert re.search(r"if: always\(\)\s+run: bash scripts/ci_python_venv.sh cleanup", jobs)

@@ -9,7 +9,7 @@ import requests
 from google.api_core.exceptions import Forbidden
 from google.auth.exceptions import RefreshError
 
-from mobile_tester_invites import cli, mail
+from mobile_tester_invites import asc_auth, cli, mail
 
 _PRIVATE = "user@fixture.test https://private.test/resource sensitive-payload bearer-fixture"
 
@@ -71,7 +71,7 @@ def test_play_403_keeps_its_phase_through_outer_plan(monkeypatch, capsys):
 
 def test_asc_preserves_safe_reason_and_status(monkeypatch, capsys):
     monkeypatch.setattr(cli, "_secret", lambda *args: b"{}")
-    monkeypatch.setattr(cli, "_asc_client", lambda _: httpx.Client(
+    monkeypatch.setattr(asc_auth, "scoped_asc_client", lambda *args, **kwargs: httpx.Client(
         transport=httpx.MockTransport(lambda req: httpx.Response(401, text=_PRIVATE))
     ))
     _assert_cli(monkeypatch, capsys, lambda: cli._resolve(
@@ -111,16 +111,10 @@ def test_unexpected_redirect_is_not_followed_or_disclosed(monkeypatch, capsys):
                 phase="secret_manager.roster", reason="unexpected_http_redirect", status=302)
 
 
-def test_regional_manifest_access_uses_its_regional_endpoint(monkeypatch):
-    reference = "projects/fixture/locations/europe-west1/secrets/ASC_FIXTURE/versions/2"
-    monkeypatch.setenv("INVITE_ASC_SECRET", reference)
-
-    def get(url, **kwargs):
-        assert url == f"https://secretmanager.europe-west1.rep.googleapis.com/v1/{reference}:access"
-        assert kwargs["allow_redirects"] is False
-        return SimpleNamespace(
-            status_code=200, raise_for_status=lambda: None,
-            json=lambda: {"payload": {"data": "e30="}},
-        )
-
-    assert cli._secret(SimpleNamespace(get=get), "INVITE_ASC_SECRET") == b"{}"
+def test_legacy_asc_private_key_payload_is_rejected_by_cli(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "_secret", lambda *args: json.dumps({
+        "issuer_id": "fixture", "key_id": "fixture", "private_key": _PRIVATE,
+    }).encode())
+    _assert_cli(monkeypatch, capsys, lambda: cli._resolve(
+        "ios", "pro", None, {"app_id": "123", "group_id": "private-group"}, [], cloud=None,
+    ), phase="asc", reason="testflight_invalid_token_bundle")

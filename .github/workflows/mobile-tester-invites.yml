@@ -58,7 +58,7 @@ jobs:
       - name: Create isolated job Python environment
         run: bash scripts/ci_python_venv.sh create
       - name: Install invitation tool dependencies
-        run: python -m pip install httpx==0.27.0 google-auth==2.40.3 requests==2.32.5 google-cloud-storage==3.1.1 'PyJWT[crypto]==2.10.1'
+        run: python -m pip install httpx==0.27.0 google-auth==2.40.3 requests==2.32.5 google-cloud-storage==3.1.1
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_BIQ_WIF_PROVIDER }}

@@ -81,44 +81,25 @@ def _google_json(session, url: str) -> dict:
 def _secret(session, variable: str) -> bytes:
     with report_phase(_SECRET_PHASES[variable]):
         name = os.environ.get(variable, "")
-        resource = re.fullmatch(
-            r"projects/[a-z0-9-]+(?:/locations/(?P<region>[a-z][a-z0-9-]*))?"
-            r"/secrets/[A-Z0-9_]+/versions/[1-9][0-9]*",
-            name,
-        )
-        if resource is None:
+        if not re.fullmatch(r"projects/[a-z0-9-]+/secrets/[A-Z0-9_]+/versions/[1-9][0-9]*", name):
             raise InviteError("missing_or_unpinned_secret_reference")
-        region = resource.group("region")
-        endpoint = f"secretmanager.{region}.rep.googleapis.com" if region else "secretmanager.googleapis.com"
-        document = _google_json(session, f"https://{endpoint}/v1/{name}:access")
+        document = _google_json(session, f"https://secretmanager.googleapis.com/v1/{name}:access")
         return base64.b64decode(document["payload"]["data"], validate=True)
-
-
-def _asc_client(secret: dict):
-    import httpx
-    import jwt
-
-    now = datetime.now(timezone.utc)
-    token = jwt.encode(
-        {"iss": secret["issuer_id"], "iat": now, "exp": now + timedelta(minutes=10),
-         "aud": "appstoreconnect-v1"},
-        secret["private_key"], algorithm="ES256", headers={"kid": secret["key_id"]},
-    )
-    return httpx.Client(headers={"Authorization": f"Bearer {token}"}, trust_env=False)
 
 
 def _resolve(platform, environment, version, channel, recipients, *, cloud):
     if platform == "ios":
-        from . import testflight as ios
+        from . import asc_auth, testflight as ios
 
         secret = _secret(cloud, "INVITE_ASC_SECRET")
         with report_phase("asc"):
             expected_bundle = "com.chispahoop.app" + (".staging" if environment == "staging" else "")
-            targets = {environment: ios.TestFlightTarget(
+            target = ios.TestFlightTarget(
                 app_id=channel["app_id"], bundle_id=expected_bundle, group_id=channel["group_id"],
-            )}
-            with _asc_client(json.loads(secret)) as client:
-                return ios.resolve(environment, version, targets=targets, recipients=recipients, client=client)
+            )
+            with asc_auth.scoped_asc_client(json.loads(secret), environment=environment, target=target) as client:
+                return ios.resolve(environment, version, targets={environment: target},
+                                   recipients=recipients, client=client)
     with report_phase("play"), _session(_PLAY_SCOPE) as session:
         return resolve_play(environment, version, verified_version=channel["version"],
                             verified_name=channel.get("name"), get_json=partial(_google_json, session))

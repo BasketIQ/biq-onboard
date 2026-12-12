@@ -134,15 +134,15 @@ def test_upload_uses_stdin_only_and_environment_specific_secret(package, monkeyp
         assert json.loads(input) == package
         assert command == ["gcloud", "secrets", "versions", "add",
                            "BIQ_ONBOARD_INVITES_STAGING_ASC", "--project=test-project",
-                           "--data-file=-", "--quiet", "--format=value(name)", "--location=europe-west1"]
+                           "--data-file=-", "--quiet", "--format=value(name)"]
         assert stdout == generator.subprocess.PIPE and stderr == generator.subprocess.DEVNULL
         assert check is True and timeout == 30
         return generator.subprocess.CompletedProcess(command, 0, stdout=b"projects/project/secrets/secret/versions/3\n")
 
     monkeypatch.setattr(generator.subprocess, "run", run)
     assert generator._add_secret_version(
-        bundle=package, environment="staging", project="test-project", location="europe-west1",
+        bundle=package, environment="staging", project="test-project",
     ) == 3
     assert capsys.readouterr().out == ""
     with pytest.raises(ValueError, match="wrong_asc_secret_environment"):
-        generator._add_secret_version(bundle=package, environment="pro", project="test-project", location=None)
+        generator._add_secret_version(bundle=package, environment="pro", project="test-project")

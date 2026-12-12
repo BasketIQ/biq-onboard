@@ -1,0 +1,50 @@
+# Invitaciones manuales de testers de Chispa&Hoop
+
+El workflow **Mobile tester invitations** envía acceso a pruebas de tienda ya disponibles. La variante de aplicación se elige con `environment` (`staging` por defecto o `pro`). El estado de la release, la pertenencia al canal y la autorización del envío se verifican por separado.
+
+## Preparación privada de destinatarios
+
+Mantén en custodia los CSV de las listas realmente asignadas a Internal testing de Play y al grupo privado de TestFlight del entorno. Usa una exportación de consola si la vista la ofrece. Si sólo ofrece la lista visible, prepara el CSV desde esa lista y verifica su recuento en consola. Incluye únicamente cuentas con acceso vigente. Conserva los CSV para renovar la verificación sin volver a etiquetar todos los destinatarios. Reconcilia altas y bajas antes de reutilizarlos.
+
+El importador acepta CSV UTF-8 con cabecera `email,locale,sets`. `locale` es opcional, con `es-ES` como valor inicial si ninguna plataforma indica idioma. En `sets` se pueden poner nombres como `pilot staff` separados por espacios. Si el mismo correo autorizado figura en dos tiendas, las etiquetas se unen y se conserva una sola cuenta. Un conflicto de idioma o un duplicado en un CSV necesita corrección de la fuente. Usa únicamente identificadores de subconjunto sin datos personales.
+
+Acompaña los CSV de un JSON privado de observación de canales. Para Android, declara el `versionCode` instalable como texto y añade `name` si la etiqueta visible y la respuesta Play permiten acreditar el nombre de versión. Ejemplo sintético
+
+```json
+{"android": {"version": "7", "name": "0.1.5"}, "ios": {"app_id": "123", "group_id": "private-group"}}
+```
+
+Ejecuta el importador en un directorio privado fuera de los checkouts. Verifica los miembros y el build inmediatamente antes de importar y registra la hora RFC 3339 de la comprobación. El workflow rechaza una verificación de más de 12 horas.
+
+```sh
+PYTHONPATH=scripts python -m mobile_tester_invites.import_roster \
+  --environment staging --verified-at 2026-01-02T10:00:00Z \
+  --android /private/qa/android.csv --ios /private/qa/ios.csv \
+  --channels /private/qa/channels.json --out /private/qa/roster.json
+```
+
+El ejemplo usa una fecha ficticia. Omite la plataforma que no esté incluida. En iOS, usa el ID de la ficha y el ID del grupo interno privado del entorno. El adaptador coteja el bundle, el grupo, los testers por correo y los builds disponibles. El correo abre las instrucciones de TestFlight y recuerda aceptar la invitación original de Apple. [Pruebas internas de Apple](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/)
+
+El importador escribe el resultado con permisos 0600 y muestra el recuento. El responsable de la lista carga el manifiesto en el Secret Manager del entorno y fija su versión numérica en ambos entornos de GitHub correspondientes. Usa el intervalo de verificación para detectar cambios entre el preview y el envío. El manifiesto de Play es necesario porque la API de testers expone direcciones de Google Groups y la pista actual usa una lista nominal de Console. [Play Testers API](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.testers).
+
+## Preview y envío
+
+1. Ejecuta `preview` desde main. Elige `auto`, `android` o `ios` y `all` o un subconjunto del fichero privado. Con `auto` cada cuenta recibe como máximo un mensaje, con botones para las plataformas que le corresponden. Los resúmenes sólo muestran recuentos, versiones y un código de aprobación.
+2. Deja vacías las versiones para resolver la última instalable. Si se indica un `android_version`, usa el `versionCode`. El opt-in de Google Play abre la pista, por lo que un número anterior sólo visible en el historial no puede seleccionarse con ese enlace. En iOS, la entrada explícita usa el formato completo `0.1.5 (8)`. Si hay varias builds instalables, se ordenan numéricamente por versión de marketing y número de compilación. El estado PUBLISHED de la API se coteja con el build disponible para testers observado en Console porque la API puede incluir releases detenidas. [Play ReleaseSummary](https://developers.google.com/android-publisher/api-ref/rest/v3/applications.tracks.releases).
+3. Revisa los recuentos y perfiles. Si procede la distribución, selecciona `send` con las mismas entradas y pega el código del preview. El workflow vuelve a resolver el plan. Si cambia el conjunto, las versiones, el contenido, el remitente, el commit o la campaña, genera un preview nuevo.
+4. Si necesitas un recordatorio deliberado de la misma versión, usa un ID de `campaign` nuevo y vuelve a preparar el preview. Para reintentar un envío, conserva el ID. Sin ID se deduplica por cuenta, entorno y combinación de builds. Con ID se deduplica por cuenta y campaña en el entorno. Usa etiquetas opacas sin direcciones ni nombres.
+
+El recibo guarda identificadores derivados por HMAC, sin destinatario ni cuerpo. Ante un fallo parcial, repite preview y envío con los mismos datos, campaña y remitente. El registro persistente omite lo ya confirmado. Para un intento cuyo resultado es incierto, el mismo payload y la misma clave de Resend permiten reintentar hasta 22 horas desde la primera reserva. Después, verifica el resultado en Resend con el operador autorizado antes de decidir una recuperación. Un ID diferente representa un nuevo envío. No lo uses para recuperar un lote de estado incierto. [Idempotencia de Resend](https://resend.com/changelog/idempotency-keys).
+
+## Correo y ejecución en Onboard
+
+El workflow se mantiene en `BasketIQ/biq-onboard`. Su paquete de operación en `scripts/mobile_tester_invites` porta el layout, el logo CID y el transporte Resend del correo de acceso de App. El cliente de invitaciones a clubes de Onboard sigue llamando a App para el correo de clubes. Mantén sincronizada la identidad visual de este paquete cuando cambie el correo de acceso.
+
+## Puesta en servicio
+
+El único job, `invitations`, exige `self-hosted`, `macOS`, `ARM64` y `development`. Si ese pool local no tiene capacidad, el job queda en cola. Instala dependencias en un entorno Python temporal del job y lo limpia al finalizar, también en caso de fallo. El workflow se ejecuta sólo desde main y el modo inicial sigue siendo preview.
+
+- Registra identidad, variables y recursos en `biq-app-cfg`. Crea entornos de GitHub `mobile-invites-{staging,pro}-{preview,send}` restringidos a main, y usa los controles habituales de autorización del repositorio para `send`.
+- Configura `GCP_BIQ_WIF_PROVIDER` y `BIQ_TESTER_INVITES_SA` con identidades distintas para preview y envío. Ambas leen únicamente sus versiones de `BIQ_TESTER_INVITES_ROSTER_SECRET` y `BIQ_TESTER_INVITES_HMAC_SECRET`, mediante referencias `projects/.../secrets/.../versions/N`. Scope de Play Android Publisher e identidad de Play con acceso de lectura a releases de los paquetes nuevos. Prueba primero que el GET de releases funciona con ese acceso. Para iOS, fija `BIQ_TESTER_INVITES_ASC_SECRET` con una referencia numerada al JSON privado `issuer_id`, `key_id`, `private_key` de la credencial ASC autorizada para consultar ficha, grupos, testers y builds. El CLI la usa para firmar un JWT ES256 de 10 minutos y sólo ejecuta GET. [Tokens de App Store Connect](https://developer.apple.com/documentation/appstoreconnectapi/generating-tokens-for-api-requests)
+- Configura `BIQ_TESTER_INVITES_SENDER` con el mismo remitente de acceso aprobado en los dos modos. Sólo la identidad de envío debe leer `BIQ_TESTER_INVITES_RESEND_SECRET` y tener permisos de lectura y creación de objetos en el prefijo del entorno de `BIQ_TESTER_INVITES_LEDGER_BUCKET`. Usa un bucket privado sin permiso de borrar para el workflow. Conserva los recibos y la clave HMAC para preservar la deduplicación. La rotación de esa clave requiere un plan de migración del registro.
+- Verifica primero un preview con miembros y builds atestiguados. Tras la autorización operativa, usa un subconjunto pequeño para la primera distribución y verifica recepción, acceso al canal privado e instalación con cuenta habilitada. La implementación sólo se verifica con transporte simulado.

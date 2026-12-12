@@ -26,6 +26,6 @@ firestore = ["google-cloud-firestore>=2.16"]
 where = ["src"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "../scripts"]
 testpaths = ["tests"]
 

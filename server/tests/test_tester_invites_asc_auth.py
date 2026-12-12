@@ -146,3 +146,67 @@ def test_upload_uses_stdin_only_and_environment_specific_secret(package, monkeyp
     assert capsys.readouterr().out == ""
     with pytest.raises(ValueError, match="wrong_asc_secret_environment"):
         generator._add_secret_version(bundle=package, environment="pro", project="test-project")
+
+
+def _fixture_custody(directory):
+    directory.mkdir(mode=0o700)
+    cfg = directory / "signing.json"
+    cfg.write_text(json.dumps({
+        "issuer_id": "test-issuer", "key_id": "SYNTHETIC1", "private_key_file": "fixture.p8",
+    }))
+    key = directory / "fixture.p8"
+    key.write_bytes(b"synthetic fixture")
+    cfg.chmod(0o600)
+    key.chmod(0o600)
+    return cfg, key
+
+
+def test_local_signer_accepts_private_custody_outside_git(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    cfg, key = _fixture_custody(tmp_path / "private")
+    def encode(claims, material, *, algorithm, headers):
+        assert material == key.read_bytes()
+        assert algorithm == "ES256" and headers == {"kid": "SYNTHETIC1"}
+        assert claims["scope"] == ["GET /fixture"]
+        return "synthetic-token"
+
+    monkeypatch.setitem(sys.modules, "jwt", SimpleNamespace(encode=encode))
+    signer = generator._local_signer(cfg)
+    assert signer("GET /fixture", ISSUED, EXPIRY) == "synthetic-token"
+
+
+def test_local_signer_rejects_tracked_key_with_mode_0600(tmp_path):
+    import subprocess
+
+    repo = tmp_path / "repository"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    cfg, key = _fixture_custody(repo / "private")
+    subprocess.run(["git", "-C", str(repo), "add", str(key)], check=True)
+    subprocess.run(["git", "-C", str(repo), "ls-files", "--error-unmatch", str(key)],
+                   stdout=subprocess.DEVNULL, check=True)
+    with pytest.raises(ValueError, match="invalid_local_asc_key_custody"):
+        generator._local_signer(cfg)
+
+
+def test_local_signer_rejects_retired_id_even_outside_git(tmp_path, monkeypatch):
+    import hashlib
+
+    cfg, _ = _fixture_custody(tmp_path / "private")
+    monkeypatch.setattr(generator, "_RETIRED_KEY_ID", hashlib.sha256(b"SYNTHETIC1").hexdigest())
+    with pytest.raises(ValueError, match="invalid_local_asc_key_custody"):
+        generator._local_signer(cfg)
+
+
+def test_local_signer_rejects_key_symlink_to_git(tmp_path):
+    cfg, key = _fixture_custody(tmp_path / "private")
+    outside = tmp_path / "repository"
+    outside.mkdir()
+    (outside / ".git").mkdir()
+    tracked_key = outside / "fixture.p8"
+    key.rename(tracked_key)
+    key.symlink_to(tracked_key)
+    with pytest.raises(ValueError, match="invalid_local_asc_key_custody"):
+        generator._local_signer(cfg)

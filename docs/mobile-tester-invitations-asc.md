@@ -4,14 +4,16 @@ El cliente iOS de biq-onboard recibe un paquete temporal de JWT. Cada JWT autori
 
 ## Preparación en el Mac
 
-Usar un checkout del mismo commit que ejecutará el workflow, Python 3.12 con `httpx` y `PyJWT[crypto]` instalados en un entorno local aislado, la custodia local de Apple referenciada por `biq-app-cfg/cfg/basketiq/mobile-release.config.json` y el roster privado verificado. Desde la raíz de biq-onboard, este comando comprueba el roster y las consultas reales, pero se limita a mostrar el entorno, el build, el recuento y la hora de caducidad:
+Usar un checkout del mismo commit que ejecutará el workflow, Python 3.12 con `httpx` y `PyJWT[crypto]` instalados en un entorno local aislado, una credencial ASC nueva y autorizada en la custodia local y el roster privado verificado. Desde la raíz de biq-onboard, este comando comprueba el roster y las consultas reales, pero se limita a mostrar el entorno, el build, el recuento y la hora de caducidad:
 
 ```sh
 PYTHONPATH=scripts python -m mobile_tester_invites.generate_asc_tokens \
-  --cfg-root /ruta/privada/biq-app-cfg/cfg \
+  --asc-config /ruta/privada/asc/signing.json \
   --environment staging --roster /ruta/privada/staging.roster.json \
   --selection owner --version '0.1.5 (9)'
 ```
+
+En la carpeta privada del Mac, guarda `signing.json` con `issuer_id`, `key_id` y `private_key_file` (nombre del fichero `.p8` junto al JSON). La carpeta y los ficheros deben pertenecer al operador y estar restringidos a éste. Se aceptan, por ejemplo, 0700 para la carpeta y 0600 para los ficheros. El generador rechaza rutas de un repositorio Git, enlaces simbólicos en los ficheros de custodia y el ID retirado de la clave publicada anteriormente.
 
 El operador autorizado puede añadir una versión a un secreto **existente** pasando `--publish --project <proyecto-autorizado>`. La referencia de GitHub apunta al secreto global con replicación configurada por Mobile. El programa selecciona `BIQ_ONBOARD_INVITES_STAGING_ASC` o `BIQ_ONBOARD_INVITES_PRO_ASC` según el entorno. Pasa el JSON por stdin a gcloud y muestra sólo el número de versión confirmado. No crea el secreto ni concede IAM. Si la carga acaba con un resultado incierto, consultar el inventario de versiones antes de repetir. No redirigir las trazas de depuración de HTTP o de gcloud a logs compartidos. [Añadir una versión](https://cloud.google.com/secret-manager/docs/add-secret-version).
 

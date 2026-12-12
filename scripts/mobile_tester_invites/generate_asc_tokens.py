@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import time
 
@@ -69,22 +71,45 @@ def build_token_package(*, environment, target, recipients, version, sign, now=t
     return bundle, resolved
 
 
-def _local_signer(cfg):
-    import jwt
+# SHA-256 of the retired ASC key ID published in biq-app-cfg. This is
+# the identifier fingerprint, not a fingerprint or copy of the signing key.
+_RETIRED_KEY_ID = "2486de07e196a80602766aa744a59130b3bc06bf5be772629edbd60465b04b7d"
 
-    config = json.loads((cfg / "basketiq" / "mobile-release.config.json").read_text())["apple"]
-    keys = (cfg / "keys").resolve(strict=True)
-    name = config["private_key_file"]
-    path = (keys / name).resolve(strict=True)
-    if path.parent != keys or path.stat().st_mode & 0o077:
+
+def _custody_file(path: Path) -> Path:
+    resolved = path.resolve(strict=True)
+    metadata = resolved.stat()
+    if (path.is_symlink()
+            or any(os.path.lexists(parent / ".git") for candidate in (path.absolute(), resolved)
+                   for parent in candidate.parents)
+            or not stat.S_ISREG(metadata.st_mode)
+            or metadata.st_uid != os.getuid()
+            or metadata.st_mode & 0o077):
         raise ValueError("invalid_local_asc_key_custody")
-    private_key = path.read_bytes()
+    return resolved
+
+
+def _local_signer(config_path: Path):
+    cfg = _custody_file(config_path)
+    directory = cfg.parent.stat()
+    if directory.st_uid != os.getuid() or directory.st_mode & 0o077:
+        raise ValueError("invalid_local_asc_key_custody")
+    config = json.loads(cfg.read_text())
+    name = config["private_key_file"]
+    key_id = config["key_id"]
+    if (not re.fullmatch(r"[a-zA-Z0-9_-]+\.p8", name)
+            or not re.fullmatch(r"[A-Z0-9]{10}", key_id)
+            or hashlib.sha256(key_id.encode("ascii")).hexdigest() == _RETIRED_KEY_ID):
+        raise ValueError("invalid_local_asc_key_custody")
+    private_key = _custody_file(cfg.parent / name).read_bytes()
+
+    import jwt
 
     def sign(scope, issued_at, expires_at):
         return jwt.encode(
             {"iss": config["issuer_id"], "iat": issued_at, "exp": expires_at,
              "aud": "appstoreconnect-v1", "scope": [scope]},
-            private_key, algorithm="ES256", headers={"kid": config["key_id"]},
+            private_key, algorithm="ES256", headers={"kid": key_id},
         )
 
     return sign
@@ -120,8 +145,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--environment", choices=tuple(asc_auth.BUNDLES), required=True)
     parser.add_argument("--roster", type=Path, required=True, help="Private verified roster for this environment")
-    cfg_root = os.environ.get("BASKETIQ_CFG_DIR")
-    parser.add_argument("--cfg-root", type=Path, default=cfg_root, required=not cfg_root)
+    parser.add_argument("--asc-config", type=Path, required=True,
+                        help="Private Apple signing configuration outside Git")
     parser.add_argument("--selection", default="all")
     parser.add_argument("--version", help="Exact optional label, e.g. '0.1.5 (9)'")
     parser.add_argument("--publish", action="store_true", help="Add one version to the existing environment-specific secret")
@@ -142,7 +167,7 @@ def main(argv=None):
             raise ValueError("no_ios_recipients")
         bundle, resolved = build_token_package(
             environment=args.environment, target=target, recipients=recipients,
-            version=args.version, sign=_local_signer(args.cfg_root),
+            version=args.version, sign=_local_signer(args.asc_config),
         )
         if args.publish:
             secret_version = _add_secret_version(

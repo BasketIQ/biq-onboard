@@ -100,7 +100,7 @@ def render_invitation(environment: str, invitation: Invitation) -> tuple[str, st
         "ios": "Guía TestFlight" if es else "TestFlight guide",
     }
     buttons = tuple(
-        (f"{label[platform]} · {version}", url)
+        (platform, f"{label[platform]} · {version}", url)
         for platform, version, url in invitation.destinations
     )
     name = "PRO" if environment == "pro" else ("Staging (pruebas)" if es else "Staging (testing)")

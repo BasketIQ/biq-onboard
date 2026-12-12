@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from mobile_tester_invites import asc_auth, mail, cli
+from mobile_tester_invites import asc_auth, cli, mail, mail_copy
 from mobile_tester_invites.plan import (
     InviteError, approval_code, deliver, make_plan, render_invitation, summary,
 )
@@ -48,8 +48,8 @@ def test_auto_single_mail_per_account_with_the_right_versions_and_brand():
     assert "Staging (pruebas)" in subject
     assert "Google Play · 7" in html
     assert "Guía TestFlight · 0.1.5 (8)" in html
-    assert html.count('style="display:inline-block;') == 2
-    assert mail.BRAND_IMAGE_SRC in html
+    assert html.count('background-color:#ff8a3d;') == 2
+    assert mail_copy.BRAND_IMAGE_SRC in html
     assert "@example.test" not in html
     subject, html = render_invitation("staging", invitations[0])
     assert "Staging (testing)" in subject
@@ -411,7 +411,7 @@ def test_ported_mail_uses_same_branded_cid_and_provider_idempotency(monkeypatch,
                      idempotency_key="test-key", api_key="synthetic") == {"ok": True, "id": "simulated"}
     assert captured["url"] == "https://api.resend.com/emails"
     assert captured["headers"]["Idempotency-Key"] == "test-key"
-    logo, = captured["payload"]["attachments"]
+    logo = captured["payload"]["attachments"][0]
     assert logo["content_id"] == "chispa-mail-v1"
     assert base64.b64decode(logo["content"]).startswith(b"\x89PNG")
 
@@ -425,3 +425,47 @@ def test_ported_mail_uses_same_branded_cid_and_provider_idempotency(monkeypatch,
     assert result["failure"].fields() == {"phase": "provider", "reason": "operation_failed"}
     assert "sensitive provider diagnostics" not in caplog.text
     assert invite.address not in caplog.text
+
+
+@pytest.mark.parametrize(("selection", "store_images"), [
+    ("android", {"google-play-v1": "google-play.png"}),
+    ("ios", {"apple-ios-v1": "apple-ios.png"}),
+    ("dual", {"google-play-v1": "google-play.png", "apple-ios-v1": "apple-ios.png"}),
+])
+def test_each_invite_attaches_only_its_rendered_pngs(monkeypatch, selection, store_images):
+    import base64
+    from importlib.resources import files
+
+    import httpx
+
+    invite = next(i for i in plan() if i.address.startswith(selection + "@"))
+    subject, html = render_invitation("staging", invite)
+    path_and_text = {
+        "android": ('Google Play · 7', PLAY_TARGETS["staging"][1], "google-play-v1"),
+        "ios": ("Guía TestFlight · 0.1.5 (8)" if invite.locale == "es-ES" else "TestFlight guide · 0.1.5 (8)",
+                "https://testflight.apple.com/join/Synthetic", "apple-ios-v1"),
+    }
+    for platform, _, _ in invite.destinations:
+        label, link, cid = path_and_text[platform]
+        assert f'href="{link}"' in html
+        assert f'<img src="cid:{cid}" width="22" height="22" alt=""' in html
+        assert f"{label}</span>" in html
+    assert html.count('width="22" height="22" alt=""') == len(store_images)
+    assert 'src="https://' not in html
+
+    def send(url, *, json, **kwargs):
+        attachments = json["attachments"]
+        by_id = {attachment["content_id"]: attachment for attachment in attachments}
+        expected = {"chispa-mail-v1": "chispa-mail-v1.png", **store_images}
+        assert len(attachments) == len(expected)
+        assert set(by_id) == set(expected)
+        for cid, filename in expected.items():
+            attachment = by_id[cid]
+            assert attachment["filename"] == filename
+            assert attachment["content_type"] == "image/png"
+            assert base64.b64decode(attachment["content"]) == files(mail.__package__).joinpath(filename).read_bytes()
+        return httpx.Response(200, json={"id": "simulated"}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(mail.httpx, "post", send)
+    assert mail.send(invite.address, subject, html, sender="sender@example.test",
+                     idempotency_key="test-key", api_key="synthetic") == {"ok": True, "id": "simulated"}

@@ -376,6 +376,8 @@ def test_workflow_uses_only_the_fixed_local_runner_pool():
     assert not re.search(r"^    (uses|needs|strategy):", jobs, flags=re.M)
     assert "ubuntu-latest" not in jobs and "pick-runner" not in jobs
     assert "if: github.ref == 'refs/heads/main'" in jobs
+    assert jobs.index("ci_python_venv.sh create") < jobs.index("python -m pip install")
+    assert re.search(r"if: always\(\)\s+run: bash scripts/ci_python_venv.sh cleanup", jobs)
 
 
 def test_ported_mail_uses_same_branded_cid_and_provider_idempotency(monkeypatch, caplog):

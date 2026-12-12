@@ -42,7 +42,7 @@ El workflow se mantiene en `BasketIQ/biq-onboard`. Su paquete de operación en `
 
 ## Puesta en servicio
 
-El único job, `invitations`, exige `self-hosted`, `macOS`, `ARM64` y `development`. Si ese pool local no tiene capacidad, el job queda en cola. El workflow se ejecuta sólo desde main y el modo inicial sigue siendo preview.
+El único job, `invitations`, exige `self-hosted`, `macOS`, `ARM64` y `development`. Si ese pool local no tiene capacidad, el job queda en cola. Instala dependencias en un entorno Python temporal del job y lo limpia al finalizar, también en caso de fallo. El workflow se ejecuta sólo desde main y el modo inicial sigue siendo preview.
 
 - Registra identidad, variables y recursos en `biq-app-cfg`. Crea entornos de GitHub `mobile-invites-{staging,pro}-{preview,send}` restringidos a main, y usa los controles habituales de autorización del repositorio para `send`.
 - Configura `GCP_BIQ_WIF_PROVIDER` y `BIQ_TESTER_INVITES_SA` con identidades distintas para preview y envío. Ambas leen únicamente sus versiones de `BIQ_TESTER_INVITES_ROSTER_SECRET` y `BIQ_TESTER_INVITES_HMAC_SECRET`, mediante referencias `projects/.../secrets/.../versions/N`. Scope de Play Android Publisher e identidad de Play con acceso de lectura a releases de los paquetes nuevos. Prueba primero que el GET de releases funciona con ese acceso. Para iOS, fija `BIQ_TESTER_INVITES_ASC_SECRET` con una referencia numerada al JSON privado `issuer_id`, `key_id`, `private_key` de la credencial ASC autorizada para consultar ficha, grupos, testers y builds. El CLI la usa para firmar un JWT ES256 de 10 minutos y sólo ejecuta GET. [Tokens de App Store Connect](https://developer.apple.com/documentation/appstoreconnectapi/generating-tokens-for-api-requests)

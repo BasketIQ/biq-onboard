@@ -8,9 +8,16 @@ from .locales import normalize_locale
 
 BRAND_IMAGE_ID = "chispa-mail-v1"
 BRAND_IMAGE_SRC = f'<img src="cid:{BRAND_IMAGE_ID}"'
+_STORE_ICONS = {"android": "google-play-v1", "ios": "apple-ios-v1"}
+INLINE_IMAGES = {
+    BRAND_IMAGE_ID: f"{BRAND_IMAGE_ID}.png",
+    _STORE_ICONS["android"]: "google-play.png",
+    _STORE_ICONS["ios"]: "apple-ios.png",
+}
+_ICON_STYLE = "display:inline-block;vertical-align:middle;border:0;margin-right:8px;"
 _BUTTON_STYLE = (
-    "display:inline-block;padding:13px 18px;background-color:#ff8a3d;color:#102038;"
-    "border-radius:8px;font-weight:bold;text-decoration:none;"
+    "display:inline-block;padding:13px 12px;background-color:#ff8a3d;color:#102038;"
+    "border-radius:8px;font-size:15px;font-weight:bold;text-decoration:none;white-space:nowrap;"
 )
 
 MAIL_COPY = {
@@ -33,7 +40,7 @@ MAIL_COPY = {
 
 def render_email(
     kind: str, locale: str, *, branded: bool = True,
-    buttons: tuple[tuple[str, str], ...] = (), note: str = "", **values: str,
+    buttons: tuple[tuple[str, str, str], ...] = (), note: str = "", **values: str,
 ) -> tuple[str, str]:
     language = normalize_locale(locale)
     subject_template, body = MAIL_COPY[language][kind]
@@ -42,9 +49,16 @@ def render_email(
         body = body.replace("<p>", '<p style="margin:0 0 16px;">')
         body = body.replace('<a href="{link}">', '<a href="{link}" style="' + _BUTTON_STYLE + '">')
     content = body.format(**{key: escape(str(value), quote=True) for key, value in values.items()})
-    for label, url in buttons:
+    for platform, label, url in buttons:
         style = f' style="{_BUTTON_STYLE}"' if branded else ""
-        content += f'<p><a href="{escape(url, quote=True)}"{style}>{escape(label)}</a></p>'
+        text = escape(label)
+        if branded:
+            icon = _STORE_ICONS[platform]
+            text = (
+                f'<img src="cid:{icon}" width="22" height="22" alt="" style="{_ICON_STYLE}">'
+                f'<span style="vertical-align:middle;">{text}</span>'
+            )
+        content += f'<p><a href="{escape(url, quote=True)}"{style}>{text}</a></p>'
     if note:
         content += f'<p>{escape(note)}</p>'
     if not branded:

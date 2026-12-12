@@ -8,7 +8,7 @@ from importlib.resources import files
 import httpx
 
 from .diagnostics import PhaseFailure, failure_for
-from .mail_copy import BRAND_IMAGE_ID, BRAND_IMAGE_SRC
+from .mail_copy import INLINE_IMAGES
 
 _API_URL = "https://api.resend.com/emails"
 
@@ -17,15 +17,18 @@ def send(to: str, subject: str, html: str, *, sender: str, idempotency_key: str,
     """Send via Resend without logging recipients, links or provider responses."""
     try:
         payload = {"from": sender, "to": to, "subject": subject, "html": html}
-        # Previously prepared mail can be replayed with the same provider payload.
-        if BRAND_IMAGE_SRC in html:
-            filename = f"{BRAND_IMAGE_ID}.png"
-            payload["attachments"] = [{
+        attachments = [
+            {
                 "filename": filename,
-                "content_id": BRAND_IMAGE_ID,
+                "content_id": content_id,
                 "content_type": "image/png",
                 "content": b64encode(files(__package__).joinpath(filename).read_bytes()).decode("ascii"),
-            }]
+            }
+            for content_id, filename in INLINE_IMAGES.items()
+            if f'<img src="cid:{content_id}"' in html
+        ]
+        if attachments:
+            payload["attachments"] = attachments
         resp = httpx.post(
             _API_URL,
             headers={

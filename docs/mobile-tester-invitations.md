@@ -38,7 +38,7 @@ El recibo guarda identificadores derivados por HMAC, sin destinatario ni cuerpo.
 
 ## Correo y ejecución en Onboard
 
-El workflow se mantiene en `BasketIQ/biq-onboard`. Su paquete de operación en `scripts/mobile_tester_invites` porta el layout, el logo CID y el transporte Resend del correo de acceso de App. El cliente de invitaciones a clubes de Onboard sigue llamando a App para el correo de clubes. Mantén sincronizada la identidad visual de este paquete cuando cambie el correo de acceso.
+El workflow se mantiene en `BasketIQ/biq-onboard`. Su paquete de operación en `scripts/mobile_tester_invites` porta el layout, el logo CID y el transporte Resend del correo de acceso de App. El cliente de invitaciones a clubes de Onboard sigue llamando a App para el correo de clubes. Cada botón incluye su PNG local de 22 px como adjunto CID. El correo sólo adjunta los iconos de las plataformas incluidas, además del logo del encabezado. La imagen de Google Play procede del icono de su web y conserva el arte original. [Origen del icono de Google Play](https://www.gstatic.com/android/market_images/web/favicon_v3.ico) Mantén sincronizada la identidad visual de este paquete cuando cambie el correo de acceso.
 
 ## Puesta en servicio
 

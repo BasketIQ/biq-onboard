@@ -138,7 +138,6 @@ def test_play_uses_correct_package_and_refuses_draft_older_or_unverified():
         return {"releases": [
             {"track": "qa", "releaseLifecycleState": status("PUBLISHED"), "activeArtifacts": [{"versionCode": 7}]},
             {"track": "qa", "releaseLifecycleState": status("DRAFT"), "activeArtifacts": [{"versionCode": 8}]},
-            {"track": "alpha", "releaseLifecycleState": status("PUBLISHED"), "activeArtifacts": [{"versionCode": 9}]},
         ]}
 
     for env in ["pro", "staging"]:

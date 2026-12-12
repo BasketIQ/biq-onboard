@@ -4,13 +4,11 @@ from __future__ import annotations
 
 from base64 import b64encode
 from importlib.resources import files
-import logging
 
 import httpx
 
+from .diagnostics import PhaseFailure, failure_for
 from .mail_copy import BRAND_IMAGE_ID, BRAND_IMAGE_SRC
-
-logger = logging.getLogger(__name__)
 
 _API_URL = "https://api.resend.com/emails"
 
@@ -40,7 +38,8 @@ def send(to: str, subject: str, html: str, *, sender: str, idempotency_key: str,
         )
         resp.raise_for_status()
         data = resp.json()
-        return {"ok": True, "id": data.get("id", "")}
-    except Exception:
-        logger.warning("Resend send failed")
-        return {"ok": False}
+        if not isinstance(data.get("id"), str) or not data["id"]:
+            raise PhaseFailure("provider", "missing_delivery_receipt")
+        return {"ok": True, "id": data["id"]}
+    except Exception as error:
+        return {"ok": False, "failure": failure_for("provider", error)}

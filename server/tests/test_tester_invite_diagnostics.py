@@ -118,3 +118,20 @@ def test_legacy_asc_private_key_payload_is_rejected_by_cli(monkeypatch, capsys):
     _assert_cli(monkeypatch, capsys, lambda: cli._resolve(
         "ios", "pro", None, {"app_id": "123", "group_id": "private-group"}, [], cloud=None,
     ), phase="asc", reason="testflight_invalid_token_bundle")
+
+
+def test_play_both_names_404_emit_only_safe_track_diagnostic(monkeypatch, capsys):
+    from contextlib import nullcontext
+
+    calls = []
+
+    def get(url, **kwargs):
+        assert kwargs["allow_redirects"] is False
+        calls.append(url.rsplit("/", 2)[1])
+        return _requests_failure(404)
+
+    monkeypatch.setattr(cli, "_session", lambda _: nullcontext(SimpleNamespace(get=get)))
+    _assert_cli(monkeypatch, capsys, lambda: cli._resolve(
+        "android", "pro", None, {"version": "7"}, [], cloud=None,
+    ), phase="play", reason="play_internal_track_not_found", status=404)
+    assert calls == ["qa", "internal"]

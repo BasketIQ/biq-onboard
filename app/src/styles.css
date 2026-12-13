@@ -25,6 +25,17 @@
   overflow-x: auto;
 }
 
+.onboard-app.shell-hosted .onboard-nav {
+  position: sticky;
+  top: var(--biq-shell-chrome-top, 0px);
+  z-index: 30;
+  margin: -16px -16px 0;
+  padding: 8px 16px;
+  border-radius: 0;
+  background: var(--biq-surface-2);
+  border-bottom: 1px solid var(--biq-line);
+}
+
 .onboard-nav-item {
   flex: 1 0 auto;
   padding: 10px 16px;

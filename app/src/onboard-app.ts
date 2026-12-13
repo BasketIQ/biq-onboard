@@ -43,6 +43,37 @@ interface OrgContext {
   memberships?: MembershipInfo[];
 }
 
+interface ShellHeaderAction {
+  id: string;
+  icon: string;
+  label: string;
+  emphasis?: 'default' | 'primary';
+  danger?: boolean;
+  disabled?: boolean;
+  pressed?: boolean;
+}
+
+interface ShellHeaderConfig {
+  title: string;
+  subtitle?: string;
+  leading?: 'back' | 'close' | 'none';
+  backLabel?: string;
+  backTarget?: string;
+  onBack?: () => void;
+  actions?: ShellHeaderAction[];
+  overflow?: ShellHeaderAction[];
+  onAction?: (actionId: string) => void;
+  hideBottomNav?: boolean;
+  hideHeader?: boolean;
+  onFullscreenBack?: () => void;
+}
+
+interface ShellHeaderController {
+  version: number;
+  set: (config: ShellHeaderConfig) => void;
+  reset: () => void;
+}
+
 interface ClubTheme {
   schemaVersion?: number;
   status: 'active' | 'draft' | 'rejected' | 'pending';
@@ -558,11 +589,34 @@ class BiqOnboardApp extends HTMLElement {
   private shadow: ShadowRoot;
   private _org: OrgContext | null = null;
   private _user: string | null = null;
-  // Declaraciones de hospedaje inyectadas por la carcasa (assign-only —
-  // `declare` para no emitir un campo que pise lo inyectado):
+  // Declaraciones de hospedaje inyectadas por la carcasa:
   // shellHosted=true declara el hosting; requestLogout es el puente al
   // cierre de sesión canónico del shell (opcional en documentos viejos).
-  declare shellHosted: boolean;
+  private _shellHosted = false;
+  get shellHosted(): boolean { return this._shellHosted; }
+  set shellHosted(value: boolean) {
+    const next = Boolean(value);
+    if (next === this._shellHosted) return;
+    const prevUses = this.usesShellHeader;
+    this._shellHosted = next;
+    if (prevUses && !this.usesShellHeader) this._resetShellHeaderIfOwned();
+    if (this.isConnected) this.render();
+  }
+  private _shellHeader: ShellHeaderController | null = null;
+  private _shellHeaderActive = false;
+  get shellHeader(): ShellHeaderController | null { return this._shellHeader; }
+  set shellHeader(ctrl: ShellHeaderController | null) {
+    if (ctrl === this._shellHeader) return;
+    const prevUses = this.usesShellHeader;
+    if (prevUses && !(ctrl && ctrl.version >= 2)) this._resetShellHeaderIfOwned();
+    this._shellHeader = ctrl;
+    if (!this.isConnected) return;
+    if (prevUses !== this.usesShellHeader) this.render();
+    else if (this.usesShellHeader) this._syncShellHeader();
+  }
+  private get usesShellHeader(): boolean {
+    return Boolean(this._shellHosted && this._shellHeader && this._shellHeader.version >= 2);
+  }
   declare requestLogout?: () => Promise<void> | void;
   // `el.remoteConfig` (ADR-009): la carcasa inyecta `{ baseUrl, token }` —
   // el token es la prueba de actor de contexto emitida para el módulo
@@ -3588,6 +3642,87 @@ class BiqOnboardApp extends HTMLElement {
     }
   }
 
+  private _resetShellHeaderIfOwned(): void {
+    if (!this._shellHeaderActive) return;
+    this._shellHeaderActive = false;
+    this._shellHeader?.reset();
+  }
+
+  private _syncShellHeader(): void {
+    if (!this.usesShellHeader || !this.isConnected || !this._shellHeader) return;
+    const club = this._org?.club;
+    const isPersonal = this._context?.owner_scope?.kind === 'personal';
+    // Guided spaces picker and no-context gates keep chromeEntryMode / shell defaults.
+    if (this._subRoute === 'spaces' || (!isPersonal && !club)) {
+      this._resetShellHeaderIfOwned();
+      return;
+    }
+    const entryCopy = guidedEntryCopy(this.locale);
+    this._shellHeaderActive = true;
+    if (isPersonal) {
+      if (this._activeSubscreen() === 'team-edit') {
+        const draftName = (this._editNameDraft || this._editModel?.name || '').trim();
+        this._shellHeader.set({
+          title: draftName || this.oc.editTeam,
+          subtitle: entryCopy.personalSpace,
+          leading: 'back',
+          backLabel: this.oc.back,
+          onBack: () => void this._requestEditorClose(),
+          actions: [],
+          overflow: [],
+          hideBottomNav: true,
+          hideHeader: false,
+        });
+        return;
+      }
+      this._shellHeader.set({
+        title: entryCopy.myPersonalSpace,
+        subtitle: '',
+        leading: 'back',
+        backLabel: this.oc.back,
+        backTarget: '#/',
+        actions: [],
+        overflow: [],
+        hideBottomNav: false,
+        hideHeader: false,
+      });
+      return;
+    }
+    if (!club) {
+      this._resetShellHeaderIfOwned();
+      return;
+    }
+    const section = this._subRoute || 'club-details';
+    const canManageMembers = ADMIN_ROLES.includes(this._org?.role || '');
+    const sub = this._activeSubscreen();
+    if (sub === 'team-edit' || sub === 'member-edit') {
+      const spec = this._subheadSpec(section, canManageMembers);
+      this._shellHeader.set({
+        title: spec.title,
+        subtitle: spec.context,
+        leading: 'back',
+        backLabel: spec.backLabel || this.oc.back,
+        onBack: () => this._sectionBack(),
+        actions: [],
+        overflow: [],
+        hideBottomNav: true,
+        hideHeader: false,
+      });
+      return;
+    }
+    this._shellHeader.set({
+      title: this.oc.myClub,
+      subtitle: club.name || this.oc.myClubFallback,
+      leading: 'back',
+      backLabel: this.oc.back,
+      backTarget: '#/',
+      actions: [],
+      overflow: [],
+      hideBottomNav: false,
+      hideHeader: false,
+    });
+  }
+
   // Which detail/editor subscreen (if any) is currently paintable. Single
   // fail-closed resolver shared by render() and the section renderers —
   // unresolved ids or unauthorized roles never produce a subscreen.
@@ -3843,9 +3978,17 @@ class BiqOnboardApp extends HTMLElement {
     // Desmontaje (logout/teardown/remount): el borrador y la cola son del
     // principal que los creó — purga completa, nunca arrastrados.
     this._retireEditor();
+    if (this.usesShellHeader) this._resetShellHeaderIfOwned();
   }
 
   connectedCallback(): void {
+    for (const prop of ['shellHosted', 'shellHeader'] as const) {
+      if (Object.prototype.hasOwnProperty.call(this, prop)) {
+        const val = (this as unknown as Record<string, unknown>)[prop];
+        delete (this as unknown as Record<string, unknown>)[prop];
+        (this as unknown as Record<string, unknown>)[prop] = val;
+      }
+    }
     window.addEventListener("biq-locale:changed", this.onLocaleChanged);
     this._beforeUnloadHandler = (e: BeforeUnloadEvent) => {
       const pending = this._editDirty ||
@@ -3891,6 +4034,7 @@ class BiqOnboardApp extends HTMLElement {
         attributes: true, attributeFilter: ['data-shell-chrome'],
       });
     }
+    if (this.usesShellHeader) this._syncShellHeader();
   }
 
   private async _pollTheme(clubId: string): Promise<void> {
@@ -4192,12 +4336,14 @@ class BiqOnboardApp extends HTMLElement {
         this._paint(`<style>${styles}</style>
           <div class="onboard-app onboard-clubstep">${this.renderEntryStep()}</div>`);
         this.wireEntryEvents();
+        if (this.usesShellHeader) this._resetShellHeaderIfOwned();
         return;
       }
       if (!this._bootstrapFailed) {
         if (!this._bootstrapLoading) this.loadBootstrap();
         this._paint(`<style>${styles}</style>
           <div class="onboard-app onboard-clubstep"><p class="entry-loading">${this.oc.loading}</p></div>`);
+        if (this.usesShellHeader) this._resetShellHeaderIfOwned();
         return;
       }
       // Sin autoridad de contexto no hay selector — la vista legacy sigue.
@@ -4217,17 +4363,20 @@ class BiqOnboardApp extends HTMLElement {
             : this._renderTeamEditScreen(this._editModel)}</div>`);
         this._wireTeamEditorEvents();
         this._maybeFocusRoster();
+        this._syncShellHeader();
         return;
       }
       this._paint(`<style>${styles}</style>
         <div class="onboard-app">${this.renderPersonalPanel()}</div>`);
       this.wirePersonalEvents();
+      this._syncShellHeader();
       return;
     }
     if (!club) {
       if (this._bootstrapLoading) {
         this._paint(`<style>${styles}</style>
           <div class="onboard-app onboard-clubstep"><p class="entry-loading">${this.oc.loading}</p></div>`);
+        if (this.usesShellHeader) this._resetShellHeaderIfOwned();
         return;
       }
       if (this._bootstrap && !this._bootstrapFailed) {
@@ -4240,12 +4389,14 @@ class BiqOnboardApp extends HTMLElement {
         // terminal honesto (la autoridad la aporta la entrada, no este
         // módulo); las pintas «Cargando…» no emiten: no son terminales.
         this._emitNavReady('blocked');
+        if (this.usesShellHeader) this._resetShellHeaderIfOwned();
         return;
       }
       if (!this._bootstrapFailed) {
         this.loadBootstrap();
         this._paint(`<style>${styles}</style>
           <div class="onboard-app onboard-clubstep"><p class="entry-loading">${this.oc.loading}</p></div>`);
+        if (this.usesShellHeader) this._resetShellHeaderIfOwned();
         return;
       }
       // ADDENDUM-07 §6 — paso de club: sin club resuelto este módulo ES el
@@ -4254,6 +4405,7 @@ class BiqOnboardApp extends HTMLElement {
         <div class="onboard-app onboard-clubstep">${this.renderClubStep()}</div>`);
       this.wireClubStepEvents();
       this._emitNavReady('blocked');
+      if (this.usesShellHeader) this._resetShellHeaderIfOwned();
       return;
     }
 
@@ -4275,8 +4427,8 @@ class BiqOnboardApp extends HTMLElement {
     }
 
     this._paint(`<style>${styles}</style>
-      <div class="onboard-app">
-        ${(section === 'club-details' || section === 'teams') && !inSubscreen ? '' : this._renderSectionSubhead(this._subheadSpec(section, canManageMembers))}
+      <div class="onboard-app${this.usesShellHeader ? ' shell-hosted' : ''}">
+        ${this.usesShellHeader || ((section === 'club-details' || section === 'teams') && !inSubscreen) ? '' : this._renderSectionSubhead(this._subheadSpec(section, canManageMembers))}
         ${inSubscreen ? '' : `<nav class="onboard-nav">
           <button class="onboard-nav-item ${section === 'club-details' ? 'active' : ''}" data-nav="club-details">${this.oc.navIdentity}</button>
           ${this._canManageTeams() ? `<button class="onboard-nav-item ${section === 'teams' ? 'active' : ''}" data-nav="teams">${this.oc.navTeams}</button>` : ''}
@@ -4297,6 +4449,7 @@ class BiqOnboardApp extends HTMLElement {
     } else {
       this.wireEvents(club.id);
     }
+    this._syncShellHeader();
     this._syncSubheadTop();
   }
 

@@ -1,5 +1,7 @@
 # biq-onboard
 
+> **Architecture & Infrastructure:** See [`docs/architecture.md`](docs/architecture.md) for system boundaries, dependencies, and CI/CD pipelines.
+
 BasketIQ Club Onboarding & Org Management service — club/user/role/team CRUD API.
 
 ## Run locally

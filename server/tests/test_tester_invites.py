@@ -46,9 +46,9 @@ def test_auto_single_mail_per_account_with_the_right_versions_and_brand():
     dual = invitations[1]
     subject, html = render_invitation("staging", dual)
     assert "Staging (pruebas)" in subject
-    assert "Google Play · 7" in html
+    assert "Unirme a la prueba · 7" in html
     assert "Guía TestFlight · 0.1.5 (8)" in html
-    assert html.count('background-color:#ff8a3d;') == 2
+    assert html.count('background-color:#ff8a3d;') == 3
     assert mail_copy.BRAND_IMAGE_SRC in html
     assert "@example.test" not in html
     subject, html = render_invitation("staging", invitations[0])
@@ -441,7 +441,8 @@ def test_each_invite_attaches_only_its_rendered_pngs(monkeypatch, selection, sto
     invite = next(i for i in plan() if i.address.startswith(selection + "@"))
     subject, html = render_invitation("staging", invite)
     path_and_text = {
-        "android": ('Google Play · 7', PLAY_TARGETS["staging"][1], "google-play-v1"),
+        "android": ("Unirme a la prueba · 7" if invite.locale == "es-ES" else "Join the test · 7",
+                    PLAY_TARGETS["staging"][1], "google-play-v1"),
         "ios": ("Guía TestFlight · 0.1.5 (8)" if invite.locale == "es-ES" else "TestFlight guide · 0.1.5 (8)",
                 "https://testflight.apple.com/join/Synthetic", "apple-ios-v1"),
     }
@@ -450,7 +451,7 @@ def test_each_invite_attaches_only_its_rendered_pngs(monkeypatch, selection, sto
         assert f'href="{link}"' in html
         assert f'<img src="cid:{cid}" width="22" height="22" alt=""' in html
         assert f"{label}</span>" in html
-    assert html.count('width="22" height="22" alt=""') == len(store_images)
+    assert html.count('width="22" height="22" alt=""') == len(store_images) + ("google-play-v1" in store_images)
     assert 'src="https://' not in html
 
     def send(url, *, json, **kwargs):
@@ -469,3 +470,21 @@ def test_each_invite_attaches_only_its_rendered_pngs(monkeypatch, selection, sto
     monkeypatch.setattr(mail.httpx, "post", send)
     assert mail.send(invite.address, subject, html, sender="sender@example.test",
                      idempotency_key="test-key", api_key="synthetic") == {"ok": True, "id": "simulated"}
+
+
+@pytest.mark.parametrize(("environment", "package"), [
+    ("pro", "com.chispahoop.app"),
+    ("staging", "com.chispahoop.app.staging"),
+])
+def test_invite_opens_join_and_install_links_in_order(environment, package):
+    invites = plan(ROSTER | {"environment": environment}, environment=environment)
+    for invite in invites:
+        _, html = render_invitation(environment, invite)
+        _, join_url = PLAY_TARGETS[environment]
+        join_link = f'href="{join_url}"'
+        install_link = f'href="https://play.google.com/store/apps/details?id={package}"'
+        if invite.address.startswith("ios@"):
+            assert join_link not in html and install_link not in html
+        else:
+            assert html.index(join_link) < html.index(install_link)
+            assert ("Instalar desde Google Play" if invite.locale == "es-ES" else "Install from Google Play") in html

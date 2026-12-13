@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from .diagnostics import InviteError
 from .mail_copy import render_email
 from .locales import normalize_locale
+from .play import PLAY_TARGETS
 
 PLATFORMS = ("android", "ios")
 _MAX_ATTESTATION_AGE = timedelta(hours=12)
@@ -95,20 +96,35 @@ def _digest(key: bytes, value: object) -> str:
 
 def render_invitation(environment: str, invitation: Invitation) -> tuple[str, str]:
     es = invitation.locale == "es-ES"
-    label = {
-        "android": "Google Play",
-        "ios": "Guía TestFlight" if es else "TestFlight guide",
-    }
-    buttons = tuple(
-        (platform, f"{label[platform]} · {version}", url)
-        for platform, version, url in invitation.destinations
-    )
+    buttons = []
+    notes = []
+    for platform, version, url in invitation.destinations:
+        if platform == "android":
+            package, _ = PLAY_TARGETS[environment]
+            join = "Unirme a la prueba" if es else "Join the test"
+            install = "Instalar desde Google Play" if es else "Install from Google Play"
+            buttons.extend((
+                (platform, f"{join} · {version}", url),
+                (platform, install, f"https://play.google.com/store/apps/details?id={package}"),
+            ))
+            notes.append(
+                "En Android, únete primero a la prueba. Después, abre el enlace de instalación "
+                "en el navegador del móvil con la misma cuenta de Google."
+                if es else
+                "On Android, join the test first. Then open the install link "
+                "in your phone’s browser with the same Google Account."
+            )
+        else:
+            guide = "Guía TestFlight" if es else "TestFlight guide"
+            buttons.append((platform, f"{guide} · {version}", url))
+            notes.append(
+                "Para acceder en iOS, acepta primero el correo de invitación de Apple y abre TestFlight."
+                if es else "To get access on iOS, first accept Apple's invitation email, then open TestFlight."
+            )
     name = "PRO" if environment == "pro" else ("Staging (pruebas)" if es else "Staging (testing)")
-    note = ""
-    if any(platform == "ios" for platform, _, _ in invitation.destinations):
-        note = ("Para acceder en iOS, acepta primero el correo de invitación de Apple y abre TestFlight."
-                if es else "To get access on iOS, first accept Apple's invitation email, then open TestFlight.")
-    return render_email("mobile-test", invitation.locale, environment=name, buttons=buttons, note=note)
+    return render_email(
+        "mobile-test", invitation.locale, environment=name, buttons=tuple(buttons), note=" ".join(notes),
+    )
 
 
 def approval_code(

@@ -1,0 +1,68 @@
+name: Reporting Play
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: reporting-play
+  cancel-in-progress: false
+jobs:
+  pick:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, pick]
+    outputs:
+      light: ${{ steps.runner.outputs.runner_light }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: runner
+        uses: ./.github/actions/pick-runner
+        with:
+          token: ${{ secrets.RUNNER_PICK_PAT }}
+          development_runner_name: ${{ vars.DEVELOPMENT_RUNNER_NAME }}
+          integration_runner_name: ${{ vars.INTEGRATION_RUNNER_NAME }}
+          integration2_runner_name: ${{ vars.INTEGRATION2_RUNNER_NAME }}
+  read:
+    needs: pick
+    runs-on: [self-hosted, "${{ needs.pick.outputs.light }}"]
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [staging, pro]
+    environment: mobile-invites-${{ matrix.target }}-preview
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-self-hosted-env
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest discover -s scripts -p test_report_play.py
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_BIQ_WIF_PROVIDER }}
+          service_account: ${{ vars.BIQ_TESTER_INVITES_SA }}
+          create_credentials_file: false
+          token_format: access_token
+          access_token_lifetime: 600s
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+      - run: python -B scripts/report_play.py
+        env:
+          PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
+          TARGET: ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: play-${{ matrix.target }}
+          path: play-report.json
+          retention-days: 7
+          if-no-files-found: error
+      - if: always()
+        run: rm -f play-report.json

@@ -322,7 +322,8 @@ test('BiqOnboardApp shellHeader v2 suppresses .onboard-subhead, docks .onboard-n
     await page.waitForFunction(() => !!document.getElementById('app').shadowRoot.querySelector('.entry-title'));
     assert.equal(await page.evaluate(() => window.__lastHdrCfg.hideBottomNav), false);
 
-    // 6. Downgrade (!usesShellHeader) and disconnectedCallback reset header and restore .onboard-subhead
+    // 6. Downgrades (!usesShellHeader via null, shellHosted=false) and disconnectedCallback reset header cleanly
+    const resetsBeforeDowngrade = await page.evaluate(() => window.__hdrResets);
     await page.evaluate(() => {
       const el = document.getElementById('app');
       el.context = null;
@@ -341,7 +342,44 @@ test('BiqOnboardApp shellHeader v2 suppresses .onboard-subhead, docks .onboard-n
     }));
     assert.equal(fallbackState.subheadCount, 1);
     assert.equal(fallbackState.navClassHasShellHosted, false);
-    assert.ok(fallbackState.resets >= 2);
+    assert.equal(fallbackState.resets, resetsBeforeDowngrade + 1);
+
+    await page.evaluate(() => {
+      const el = document.getElementById('app');
+      el.shellHeader = {
+        version: 2,
+        set(cfg) { window.__hdrConfigs.push(cfg); window.__lastHdrCfg = cfg; },
+        reset() { window.__hdrResets += 1; },
+      };
+    });
+    assert.equal(
+      await page.evaluate(() => document.getElementById('app').shadowRoot.querySelectorAll('[data-section-subhead]').length),
+      0,
+    );
+    await page.evaluate(() => {
+      document.getElementById('app').shellHosted = false;
+    });
+    const hostedFalseState = await page.evaluate(() => ({
+      resets: window.__hdrResets,
+      subheadCount: document.getElementById('app').shadowRoot.querySelectorAll('[data-section-subhead]').length,
+      navClassHasShellHosted: document.getElementById('app').shadowRoot.querySelector('.onboard-app').classList.contains('shell-hosted'),
+    }));
+    assert.equal(hostedFalseState.subheadCount, 1);
+    assert.equal(hostedFalseState.navClassHasShellHosted, false);
+    assert.equal(hostedFalseState.resets, resetsBeforeDowngrade + 2);
+
+    await page.evaluate(() => {
+      const el = document.getElementById('app');
+      el.shellHosted = true;
+      el.shellHeader = {
+        version: 2,
+        set(cfg) { window.__hdrConfigs.push(cfg); window.__lastHdrCfg = cfg; },
+        reset() { window.__hdrResets += 1; },
+      };
+      el.remove();
+    });
+    const disconnectResets = await page.evaluate(() => window.__hdrResets);
+    assert.equal(disconnectResets, resetsBeforeDowngrade + 3);
   } finally {
     await browser.close();
   }

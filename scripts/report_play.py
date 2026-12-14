@@ -22,7 +22,15 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def get(url):
     request = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["PLAY_TOKEN"]})
     with urllib.request.build_opener(NoRedirect).open(request, timeout=20) as r:
-        return json.load(r)
+        return decode(r.status, r.read())
+
+
+def decode(status, body):
+    if status == 204 and not body:
+        return {"releases": []}
+    if not body.strip():
+        raise ValueError("empty_response")
+    return json.loads(body)
 
 
 def releases(package, track, read):
@@ -67,7 +75,7 @@ def capture(env, read=get):
             results[track] = {"http": error.code}
         except (OSError, KeyError, TypeError, ValueError, AttributeError) as error:
             reason = str(error) if type(error) is ValueError and str(error) in {
-                "page", "state", "track", "schema"} else type(error).__name__
+                "page", "state", "track", "schema", "empty_response"} else type(error).__name__
             results[track] = {"error": reason}
     return {"package": package, "tracks": results,
             "at": dt.datetime.now(dt.timezone.utc).isoformat()}

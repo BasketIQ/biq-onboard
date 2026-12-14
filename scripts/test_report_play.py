@@ -58,3 +58,10 @@ class PlayTests(unittest.TestCase):
             p.decode(200, b"")
         with self.assertRaises(ValueError):
             p.decode(200, b"<html>")
+
+    def test_scoped_diagnostics(self):
+        import io
+        for message, reason in [(b"quota exceeded", "quota"), (b"storage.objects.get", "object_read"),
+                                (b"access_token_scope_insufficient", "scope")]:
+            error = HTTPError("private", 403, "", None, io.BytesIO(b"private " + message))
+            self.assertEqual(p.failure(error), {"http": 403, "reason": reason})

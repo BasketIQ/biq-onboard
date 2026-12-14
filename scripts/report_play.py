@@ -58,6 +58,31 @@ def releases(package, track, read):
         seen.add(token)
 
 
+def failure(error):
+    # Never copy untrusted strings (provider messages may include principals).
+    out = {"http": error.code}
+    if error.code not in (403, 429):
+        return out
+    try:
+        body = error.read(32768).lower()
+    except OSError:
+        return out
+    finally:
+        error.close()
+    for reason, markers in (
+        ("quota", (b"ratelimit", b"quota", b"limitexceeded", b"rate_limit", b"too many requests")),
+        ("api_disabled", (b"accessnotconfigured", b"service_disabled", b"has not been used")),
+        ("scope", (b"insufficient authentication scopes", b"access_token_scope_insufficient")),
+        ("object_read", (b"storage.objects.get",)),
+        ("publisher_access", (b"permissiondenied", b"permission_denied", b"insufficient permission")),
+        ("forbidden", (b"forbidden",)),
+    ):
+        if any(marker in body for marker in markers):
+            out["reason"] = reason
+            break
+    return out
+
+
 def capture(env, read=get):
     package = PACKAGES[env]
     results = {}
@@ -72,7 +97,7 @@ def capture(env, read=get):
                         raise
             results[track] = releases(package, track, read)
         except urllib.error.HTTPError as error:
-            results[track] = {"http": error.code}
+            results[track] = failure(error)
         except (OSError, KeyError, TypeError, ValueError, AttributeError) as error:
             reason = str(error) if type(error) is ValueError and str(error) in {
                 "page", "state", "track", "schema", "empty_response"} else type(error).__name__
@@ -124,7 +149,7 @@ def statistics(before, read=download):
                 return data
         except urllib.error.HTTPError as error:
             if error.code != 404:
-                return {"http": error.code}
+                return failure(error)
         except (OSError, KeyError, ValueError, TypeError, AttributeError, csv.Error):
             return {"error": "invalid_or_unavailable"}
     return {"error": "no_report"}

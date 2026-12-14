@@ -33,3 +33,21 @@ class PlayTests(unittest.TestCase):
     def test_loop(self):
         with self.assertRaises(ValueError):
             p.releases("test", "alpha", lambda url: {"nextPageToken": "repeat"})
+
+    def test_stats(self):
+        day = p.dt.date(2026, 12, 14)
+        csv = "Date,Package Name,Country,Daily Device Installs\n"
+        csv += "2026-12-13,com.chispahoop.app,ES,2\n2026-12-13,com.chispahoop.app,GB,3\n"
+        self.assertEqual(p.statistics(day, lambda _: csv.encode("utf-16"))["devices"], 5)
+        for bad in (csv.replace("GB", "ES"), csv.replace(".app", ".app.staging")):
+            self.assertIn("error", p.statistics(day, lambda _: bad.encode()))
+
+    def test_absence(self):
+        def read(month):
+            raise HTTPError("", 404, "", None, None)
+        self.assertEqual(p.statistics(p.dt.date.today(), read), {"error": "no_report"})
+
+    def test_no_error_leak(self):
+        def read(url):
+            raise ValueError("private")
+        self.assertEqual(p.capture("pro", read)["tracks"]["production"], {"error": "ValueError"})

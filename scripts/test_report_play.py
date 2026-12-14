@@ -51,3 +51,10 @@ class PlayTests(unittest.TestCase):
         def read(url):
             raise ValueError("private")
         self.assertEqual(p.capture("pro", read)["tracks"]["production"], {"error": "ValueError"})
+
+    def test_no_content(self):
+        self.assertEqual(p.decode(204, b""), {"releases": []})
+        with self.assertRaises(ValueError):
+            p.decode(200, b"")
+        with self.assertRaises(ValueError):
+            p.decode(200, b"<html>")

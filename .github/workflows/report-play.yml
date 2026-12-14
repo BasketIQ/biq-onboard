@@ -53,8 +53,20 @@ jobs:
           token_format: access_token
           access_token_lifetime: 600s
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+      - id: stats
+        if: matrix.target == 'pro'
+        continue-on-error: true
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_BIQ_WIF_PROVIDER }}
+          service_account: ${{ vars.BIQ_TESTER_INVITES_SA }}
+          create_credentials_file: false
+          token_format: access_token
+          access_token_lifetime: 600s
+          access_token_scopes: https://www.googleapis.com/auth/devstorage.read_only
       - run: python -B scripts/report_play.py
         env:
+          STATS_TOKEN: ${{ steps.stats.outputs.access_token }}
           PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
           TARGET: ${{ matrix.target }}
       - uses: actions/upload-artifact@v4

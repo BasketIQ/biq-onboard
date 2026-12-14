@@ -1,10 +1,13 @@
 """Read-only, non-personal Play release snapshots for Reporting."""
+import csv
+import io
+from zoneinfo import ZoneInfo
 import datetime as dt
 import json
 import os
 import urllib.error
 import urllib.request
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 PACKAGES = {"pro": "com.chispahoop.app", "staging": "com.chispahoop.app.staging"}
 STATES = {"DRAFT", "NOT_SENT_FOR_REVIEW", "IN_REVIEW", "APPROVED_NOT_PUBLISHED",
@@ -29,6 +32,8 @@ def releases(package, track, read):
     token = ""
     while True:
         doc = read(endpoint + ("?" + urlencode({"pageToken": token}) if token else ""))
+        if not isinstance(doc, dict) or not isinstance(doc.get("releases", []), list):
+            raise ValueError("schema")
         for item in doc.get("releases", []):
             if item.get("track") not in (track, parent):
                 raise ValueError("track")
@@ -60,14 +65,67 @@ def capture(env, read=get):
             results[track] = releases(package, track, read)
         except urllib.error.HTTPError as error:
             results[track] = {"http": error.code}
-        except (OSError, KeyError, TypeError, ValueError):
-            results[track] = {"error": "invalid_or_unavailable"}
+        except (OSError, KeyError, TypeError, ValueError, AttributeError) as error:
+            reason = str(error) if type(error) is ValueError and str(error) in {
+                "page", "state", "track", "schema"} else type(error).__name__
+            results[track] = {"error": reason}
     return {"package": package, "tracks": results,
             "at": dt.datetime.now(dt.timezone.utc).isoformat()}
 
 
+def installs(raw, month, before):
+    encoding = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    records = csv.DictReader(io.StringIO(raw.decode(encoding)))
+    totals, seen = {}, set()
+    for r in records:
+        day = dt.date.fromisoformat(r["Date"])
+        region = r["Country"].strip().upper()
+        value = r["Daily Device Installs"]
+        if (r["Package Name"] != PACKAGES["pro"] or day.strftime("%Y%m") != month
+                or not region or region in ("ALL", "TOTAL") or (day, region) in seen):
+            raise ValueError("scope")
+        seen.add((day, region))
+        if day >= before:
+            continue
+        if not value.isdigit():
+            raise ValueError("suppressed")
+        totals[day] = totals.get(day, 0) + int(value)
+    if totals:
+        day = max(totals)
+        return {"day": day.isoformat(), "devices": totals[day], "package": PACKAGES["pro"]}
+
+
+def download(month):
+    key = "stats/installs/installs_com.chispahoop.app_" + month + "_country.csv"
+    url = ("https://storage.googleapis.com/storage/v1/b/pubsite_prod_6298766461333913661/o/"
+           + quote(key, safe="") + "?alt=media")
+    request = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["STATS_TOKEN"]})
+    with urllib.request.build_opener(NoRedirect).open(request, timeout=20) as response:
+        raw = response.read(8_000_001)
+        if len(raw) > 8_000_000:
+            raise ValueError("size")
+        return raw
+
+
+def statistics(before, read=download):
+    for date in (before, before.replace(day=1) - dt.timedelta(days=1)):
+        try:
+            month = date.strftime("%Y%m")
+            data = installs(read(month), month, before)
+            if data:
+                return data
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                return {"http": error.code}
+        except (OSError, KeyError, ValueError, TypeError, AttributeError, csv.Error):
+            return {"error": "invalid_or_unavailable"}
+    return {"error": "no_report"}
+
+
 if __name__ == "__main__":
     snapshot = capture(os.environ["TARGET"])
+    if os.environ["TARGET"] == "pro" and os.environ.get("STATS_TOKEN"):
+        snapshot["installs"] = statistics(dt.datetime.now(ZoneInfo("Europe/Madrid")).date())
     with open("play-report.json", "x", encoding="utf-8") as out:
         json.dump(snapshot, out, sort_keys=True)
     if not isinstance(snapshot["tracks"]["internal"], list) or not snapshot["tracks"]["internal"]:

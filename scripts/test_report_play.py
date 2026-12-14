@@ -65,3 +65,25 @@ class PlayTests(unittest.TestCase):
                                 (b"access_token_scope_insufficient", "scope")]:
             error = HTTPError("private", 403, "", None, io.BytesIO(b"private " + message))
             self.assertEqual(p.failure(error), {"http": 403, "reason": reason})
+
+
+class StorageTests(unittest.TestCase):
+    def test_scoped_discovery(self):
+        from unittest.mock import patch
+        from urllib.parse import parse_qs, urlsplit
+        for response, code in [(b'{}', 404), (b'{"nextPageToken":"x"}', 403),
+                               (b'{"items":[{"name":"x"}]}', 403)]:
+            with patch.object(p, 'storage_read', side_effect=[
+                    HTTPError('u', 403, '', None, None), response]) as read:
+                with self.assertRaises(HTTPError) as raised:
+                    p.download('202612')
+                self.assertEqual(raised.exception.code, code)
+                query = parse_qs(urlsplit(read.call_args.args[0]).query)
+                self.assertEqual(query['prefix'], ['stats/installs/installs_com.chispahoop.app_202612_country.csv'])
+
+    def test_no_assumption_on_denial(self):
+        from unittest.mock import patch
+        with patch.object(p, 'storage_read', side_effect=[
+                HTTPError('u', 403, '', None, None), HTTPError('u', 403, '', None, None)]):
+            result = p.statistics(p.dt.date(2026, 12, 14))
+            self.assertEqual(result, {'http':403, 'phase':'list'})

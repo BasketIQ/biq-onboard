@@ -61,6 +61,8 @@ def releases(package, track, read):
 def failure(error):
     # Never copy untrusted strings (provider messages may include principals).
     out = {"http": error.code}
+    if getattr(error, "reporting_phase", None) == "list":
+        out["phase"] = "list"
     if error.code not in (403, 429):
         return out
     try:
@@ -128,10 +130,32 @@ def installs(raw, month, before):
         return {"day": day.isoformat(), "devices": totals[day], "package": PACKAGES["pro"]}
 
 
+STORAGE = "https://storage.googleapis.com/storage/v1/b/pubsite_prod_6298766461333913661/o"
+
+
 def download(month):
     key = "stats/installs/installs_com.chispahoop.app_" + month + "_country.csv"
-    url = ("https://storage.googleapis.com/storage/v1/b/pubsite_prod_6298766461333913661/o/"
-           + quote(key, safe="") + "?alt=media")
+    try:
+        return storage_read(STORAGE + "/" + quote(key, safe="") + "?alt=media")
+    except urllib.error.HTTPError as error:
+        if error.code != 403:
+            raise
+        # A missing object can return 403 when the caller lacks list permission.
+        # Probe only this exact report prefix. Never infer absence on list failure.
+        params = urlencode({"prefix": key, "fields": "items(name),nextPageToken", "maxResults": 2})
+        try:
+            page = json.loads(storage_read(STORAGE + "?" + params))
+        except urllib.error.HTTPError as listing:
+            error.close()
+            listing.reporting_phase = "list"
+            raise
+        if isinstance(page, dict) and not page.get("nextPageToken") and page.get("items", []) == []:
+            error.close()
+            raise urllib.error.HTTPError(STORAGE, 404, "not generated", None, None) from None
+        raise
+
+
+def storage_read(url):
     request = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["STATS_TOKEN"]})
     with urllib.request.build_opener(NoRedirect).open(request, timeout=20) as response:
         raw = response.read(8_000_001)

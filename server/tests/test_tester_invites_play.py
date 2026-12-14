@@ -1,5 +1,7 @@
 """Contract checks for the read-only Play release resolver."""
 
+import json
+
 import pytest
 from requests import Response
 from requests.exceptions import HTTPError
@@ -38,17 +40,19 @@ def test_qa_404_tries_internal_for_same_app(env, full_name):
 
 
 @pytest.mark.parametrize("status", [401, 403, 429, 500])
-def test_other_http_errors_do_not_try_internal(status):
+def test_other_http_errors_do_not_try_internal(status, monkeypatch):
+    monkeypatch.setattr("mobile_tester_invites.play.time.sleep", lambda _: None)
     calls = []
 
     def get(url):
         calls.append(url)
         raise _http_error(status)
 
-    with pytest.raises(HTTPError) as error:
+    with pytest.raises(InviteError) as error:
         resolve_play("pro", None, verified_version="7", get_json=get)
-    assert error.value.response.status_code == status
-    assert len(calls) == 1 and calls[0].endswith("/qa/releases")
+    assert error.value.http_status == status
+    assert len(calls) == (3 if status in (429, 500) else 1)
+    assert all(url.endswith("/qa/releases") for url in calls)
 
 
 @pytest.mark.parametrize("track", [
@@ -102,4 +106,42 @@ def test_empty_qa_does_not_trigger_fallback():
 
     with pytest.raises(InviteError, match="play_no_verifiable_release"):
         resolve_play("staging", None, verified_version="7", get_json=get)
-    assert len(calls) == 1 and calls[0].endswith("/qa/releases")
+    assert len(calls) == 1
+    assert all(url.endswith("/qa/releases") for url in calls)
+
+
+@pytest.mark.parametrize("reason", ["rateLimitExceeded", "RATE_LIMIT_EXCEEDED"])
+def test_play_throttle_recovers_on_same_track(monkeypatch, caplog, reason):
+    delays = []
+    monkeypatch.setattr("mobile_tester_invites.play.time.sleep", delays.append)
+    error = _http_error(403)
+    error.response.headers["Retry-After"] = "6"
+    error.response._content = json.dumps({"error": {
+        "details": [{"reason": reason}], "message": "secret-content"
+    }}).encode()
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        if len(calls) == 1:
+            raise _http_error(404)
+        if len(calls) == 2:
+            raise error
+        return {"releases": [_release("internal")]}
+
+    assert resolve_play("pro", None, verified_version="7", get_json=get)[0] == "7"
+    assert delays == [6] and calls[1] == calls[2]
+    assert reason in caplog.text and "secret-content" not in caplog.text
+
+
+def test_play_permission_failure_redacts_untrusted_data(caplog):
+    error = _http_error(403)
+    error.response._content = b'{"error":{"errors":[{"reason":"private-value"}],"status":"PERMISSION_DENIED"}}'
+
+    def get(url):
+        raise error
+
+    with pytest.raises(InviteError, match="PERMISSION_DENIED"):
+        resolve_play("pro", None, verified_version="7", get_json=get)
+    assert "private" not in caplog.text
+    assert "attempt=1" in caplog.text and "retry_seconds" not in caplog.text

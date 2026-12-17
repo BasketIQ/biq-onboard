@@ -145,3 +145,23 @@ def test_play_permission_failure_redacts_untrusted_data(caplog):
         resolve_play("pro", None, verified_version="7", get_json=get)
     assert "private" not in caplog.text
     assert "attempt=1" in caplog.text and "retry_seconds" not in caplog.text
+
+
+def test_alpha_uses_closed_test_for_pro_only():
+    def get(url):
+        assert url.endswith("/com.chispahoop.app/tracks/alpha/releases")
+        return {"releases": [_release("alpha")]}
+    assert resolve_play("pro", "7", verified_version="7", verified_name="0.1.5", track="alpha",
+                        get_json=get) == ("0.1.5 (7)", "https://play.google.com/apps/testing/com.chispahoop.app")
+    for env, track in [("staging", "alpha"), ("pro", "unknown")]:
+        with pytest.raises(InviteError):
+            resolve_play(env, None, verified_version="7", track=track, get_json=get)
+
+
+def test_alpha_never_falls_back_to_internal():
+    def missing(url):
+        assert url.endswith("/alpha/releases")
+        raise _http_error(404)
+    for get in [missing, lambda _: {"releases": [_release("internal")]}]:
+        with pytest.raises(InviteError):
+            resolve_play("pro", None, verified_version="7", track="alpha", get_json=get)

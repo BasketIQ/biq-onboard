@@ -102,7 +102,8 @@ def _resolve(platform, environment, version, channel, recipients, *, cloud):
                                    recipients=recipients, client=client)
     with report_phase("play"), _session(_PLAY_SCOPE) as session:
         return resolve_play(environment, version, verified_version=channel["version"],
-                            verified_name=channel.get("name"), get_json=partial(_google_json, session))
+                            verified_name=channel.get("name"), track=channel.get("track", "internal"),
+                            get_json=partial(_google_json, session))
 
 
 def run() -> int:

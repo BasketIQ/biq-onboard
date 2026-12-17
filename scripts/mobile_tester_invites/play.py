@@ -1,4 +1,4 @@
-"""Read-only Google Play release resolution for the two internal tracks."""
+"""Read-only Google Play release resolution for internal testing and PRO Alpha."""
 
 import logging
 import re
@@ -81,10 +81,10 @@ def _fetch_track(base: str, track: str, get_json: Callable[[str], dict]) -> dict
         time.sleep(delay)
 
 
-def _read_releases(package: str, get_json: Callable[[str], dict]) -> list[dict]:
+def _read_releases(package: str, get_json: Callable[[str], dict], *, alpha: bool) -> list[dict]:
     tracks = f"applications/{package}/tracks"
     base = f"https://androidpublisher.googleapis.com/androidpublisher/v3/{tracks}"
-    for track in ("qa", "internal"):
+    for track in (("alpha",) if alpha else ("qa", "internal")):
         try:
             document = _fetch_track(base, track, get_json)
             break
@@ -92,7 +92,7 @@ def _read_releases(package: str, get_json: Callable[[str], dict]) -> list[dict]:
             if error.response is None or error.response.status_code != 404:
                 raise
     else:
-        raise InviteError("play_internal_track_not_found", http_status=404) from None
+        raise InviteError("play_alpha_not_found" if alpha else "play_internal_track_not_found", http_status=404) from None
 
     releases = document.get("releases", []) if isinstance(document, dict) else None
     if not isinstance(releases, list) or any(not isinstance(release, dict) for release in releases):
@@ -108,6 +108,7 @@ def resolve_play(
     *,
     verified_version: str,
     verified_name: str | None = None,
+    track: str = "internal",
     get_json: Callable[[str], dict],
 ) -> tuple[str, str]:
     """Cross-check a recent Console installability observation against Play.
@@ -117,8 +118,12 @@ def resolve_play(
     cannot pin a build, so only the latest corroborated code may be advertised.
     """
     package, link = PLAY_TARGETS[environment]
+    if track == "alpha" and environment == "pro":
+        link = f"https://play.google.com/apps/testing/{package}"
+    elif track != "internal":
+        raise InviteError("play_invalid_track")
     active = set()
-    for release in _read_releases(package, get_json):
+    for release in _read_releases(package, get_json, alpha=track == "alpha"):
         if release.get("releaseLifecycleState") != _PUBLISHED:
             continue
         artifacts = release.get("activeArtifacts", [])

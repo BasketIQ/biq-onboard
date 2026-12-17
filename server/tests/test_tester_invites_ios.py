@@ -119,3 +119,44 @@ def test_multiple_eligible_builds_pick_the_latest_deterministically():
     with fake_apple(current_builds) as client:
         assert ios.resolve("pro", None, targets=TARGETS, recipients=[RECIPIENT], client=client)[0] == "0.1.5 (10)"
         assert ios.resolve("pro", "0.1.5 (10)", targets=TARGETS, recipients=[RECIPIENT], client=client)[0] == "0.1.5 (10)"
+
+
+@pytest.mark.parametrize("state,public,audience,active,ok", [
+    ("INSTALLED", False, "APP_STORE_ELIGIBLE", True, True),
+    ("ACCEPTED", False, "APP_STORE_ELIGIBLE", True, True),
+    ("INVITED", False, "APP_STORE_ELIGIBLE", True, False),
+    ("INSTALLED", True, "APP_STORE_ELIGIBLE", True, False),
+    ("INSTALLED", False, "INTERNAL_ONLY", True, False),
+    ("INSTALLED", False, "APP_STORE_ELIGIBLE", False, False),
+])
+def test_private_external_reminders(state, public, audience, active, ok):
+    from dataclasses import replace
+    from mobile_tester_invites import plan
+
+    def override(request):
+        path = request.url.path
+        if path == APP + "/betaGroups":
+            return reply([row("betaGroups", {"isInternalGroup": False, "publicLinkEnabled": public}, "private-group")])
+        if path == GROUP + "/builds":
+            return reply([row("builds", {
+                "version": "8", "processingState": "VALID", "expired": False, "buildAudienceType": audience,
+            }, "build-one")])
+        if path == BUILD + "/buildBetaDetail":
+            assert request.url.params["fields[buildBetaDetails]"] == "externalBuildState"
+            return reply(row("buildBetaDetails", {
+                "externalBuildState": "IN_BETA_TESTING" if active else "EXPIRED",
+            }))
+        if path == GROUP + "/betaTesters":
+            return reply([row("betaTesters", {"email": RECIPIENT, "state": state, "inviteType": "EMAIL"})])
+
+    targets = {"pro": replace(TARGETS["pro"], external=True)}
+    with fake_apple(override) as client:
+        if not ok:
+            with pytest.raises(ios.TestFlightResolutionError):
+                ios.resolve("pro", None, targets=targets, recipients=[RECIPIENT], client=client)
+            return
+        version, url = ios.resolve("pro", None, targets=targets, recipients=[RECIPIENT], client=client)
+        assert url == ios.TESTFLIGHT_STORE
+        invite = plan.Invitation(RECIPIENT, "es-ES", (("ios", version, url),))
+        content = str(plan.render_invitation("pro", invite))
+        assert "Abre TestFlight" in content and "acepta primero" not in content

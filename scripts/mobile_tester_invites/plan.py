@@ -14,6 +14,7 @@ from .diagnostics import InviteError
 from .mail_copy import render_email
 from .locales import normalize_locale
 from .play import PLAY_TARGETS
+from .testflight import TESTFLIGHT_STORE
 
 PLATFORMS = ("android", "ios")
 _MAX_ATTESTATION_AGE = timedelta(hours=12)
@@ -75,7 +76,9 @@ def make_plan(
         authorized = [row["email"] for row in rows if candidate in row["platforms"]]
         version, url = resolve(candidate, environment, versions.get(candidate), channels[candidate], authorized)
         host = urlsplit(url).netloc
-        valid_host = host == "play.google.com" if candidate == "android" else host == "testflight.apple.com"
+        valid_host = host == "play.google.com" if candidate == "android" else (
+            host == "testflight.apple.com" or url == TESTFLIGHT_STORE
+        )
         if not valid_host or not url.startswith("https://") or not _VERSION.fullmatch(version):
             raise InviteError("invalid_store_destination")
         destinations[candidate] = (candidate, version, url)
@@ -113,6 +116,15 @@ def render_invitation(environment: str, invitation: Invitation) -> tuple[str, st
                 if es else
                 "On Android, join the test first. Then open the install link "
                 "in your phone’s browser with the same Google Account."
+            )
+        elif url == TESTFLIGHT_STORE:
+            buttons.append((platform, f"TestFlight · {version}", url))
+            name = "Chispa&Hoop Staging" if environment == "staging" else (
+                "Chispa&Hoop Entrenador" if es else "Chispa&Hoop Coach"
+            )
+            notes.append(
+                f"Abre TestFlight en tu iPhone, selecciona {name} y pulsa Instalar o Actualizar."
+                if es else f"Open TestFlight on your iPhone, select {name} and tap Install or Update."
             )
         else:
             guide = "Guía TestFlight" if es else "TestFlight guide"

@@ -95,7 +95,7 @@ def _resolve(platform, environment, version, channel, recipients, *, cloud):
         with report_phase("asc"):
             expected_bundle = "com.chispahoop.app" + (".staging" if environment == "staging" else "")
             target = ios.TestFlightTarget(
-                app_id=channel["app_id"], bundle_id=expected_bundle, group_id=channel["group_id"],
+                app_id=channel["app_id"], bundle_id=expected_bundle, group_id=channel["group_id"], external=channel.get("external") is True,
             )
             with asc_auth.scoped_asc_client(json.loads(secret), environment=environment, target=target) as client:
                 return ios.resolve(environment, version, targets={environment: target},

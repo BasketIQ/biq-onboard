@@ -25,6 +25,8 @@ PYTHONPATH=scripts python -m mobile_tester_invites.import_roster \
 
 El ejemplo usa una fecha ficticia. Omite la plataforma que no esté incluida. En iOS, usa el ID de la ficha y el ID del grupo interno privado del entorno. El adaptador coteja el bundle, el grupo, los testers por correo y los builds disponibles. El correo abre las instrucciones de TestFlight y recuerda aceptar la invitación original de Apple. [Pruebas internas de Apple](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/)
 
+Para recordar una beta externa privada ya aceptada, añade `"external": true` a `channels.ios` y usa el ID del grupo externo. Se exige estado ACCEPTED o INSTALLED y build disponible en pruebas externas. El botón abre la ficha de TestFlight. No se envían invitaciones de Apple.
+
 El importador escribe el resultado con permisos 0600 y muestra el recuento. El responsable de la lista carga el manifiesto en el Secret Manager del entorno y fija su versión numérica en ambos entornos de GitHub correspondientes. Usa el intervalo de verificación para detectar cambios entre el preview y el envío. El manifiesto de Play es necesario porque la API de testers expone direcciones de Google Groups y la pista actual usa una lista nominal de Console. [Play Testers API](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.testers).
 
 ## Preview y envío

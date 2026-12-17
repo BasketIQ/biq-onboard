@@ -160,7 +160,7 @@ def main(argv=None):
         channels, rows = plan._select(roster, args.environment, args.selection, datetime.now(timezone.utc))
         channel = channels["ios"]
         target = testflight.TestFlightTarget(
-            channel["app_id"], asc_auth.BUNDLES[args.environment], channel["group_id"],
+            channel["app_id"], asc_auth.BUNDLES[args.environment], channel["group_id"], external=channel.get("external") is True,
         )
         recipients = [row["email"] for row in rows if "ios" in row["platforms"]]
         if not recipients:

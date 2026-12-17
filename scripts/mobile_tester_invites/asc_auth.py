@@ -72,7 +72,7 @@ def allowed_resource(resource: str, target, builds: set[str]) -> bool:
     }
     for build in builds:
         rules[f"/v1/builds/{build}/preReleaseVersion"] = (testflight.RELEASE_FIELDS, False)
-        rules[f"/v1/builds/{build}/buildBetaDetail"] = (testflight.DETAIL_FIELDS, False)
+        rules[f"/v1/builds/{build}/buildBetaDetail"] = (testflight.detail_fields(target.external), False)
     rule = rules.get(url.path)
     if rule is None:
         return False

@@ -31,6 +31,7 @@ class TestFlightTarget:
     app_id: str
     bundle_id: str
     group_id: str
+    external: bool = False
 
 
 # Reuse the exact fields selections when validating the local signer's scope.
@@ -40,6 +41,13 @@ TESTER_FIELDS = ("fields[betaTesters]", "email,inviteType,state")
 BUILD_FIELDS = ("fields[builds]", "version,expired,processingState,buildAudienceType")
 RELEASE_FIELDS = ("fields[preReleaseVersions]", "version,platform")
 DETAIL_FIELDS = ("fields[buildBetaDetails]", "internalBuildState")
+
+
+TESTFLIGHT_STORE = "https://apps.apple.com/app/id899247664"
+
+
+def detail_fields(external):
+    return (DETAIL_FIELDS[0], "externalBuildState") if external else DETAIL_FIELDS
 
 
 def _fields(path: str, fields: tuple[str, str]) -> str:
@@ -108,7 +116,7 @@ def _list(client: httpx.Client, resource: str, resource_type: str):
     raise TestFlightResolutionError("testflight_invalid_response")
 
 
-def _check_recipients(client: httpx.Client, group: str, recipients: Sequence[str]) -> None:
+def _check_recipients(client: httpx.Client, group: str, recipients: Sequence[str], external: bool) -> None:
     if (
         not recipients
         or isinstance(recipients, str)
@@ -125,6 +133,7 @@ def _check_recipients(client: httpx.Client, group: str, recipients: Sequence[str
         if (
             key in matched
             or tester.get("inviteType") != "EMAIL"
+            or (external and tester.get("state") == "INVITED")
             or tester.get("state") not in _ELIGIBLE_TESTER_STATES
         ):
             raise TestFlightResolutionError("testflight_tester_not_eligible")
@@ -133,13 +142,14 @@ def _check_recipients(client: httpx.Client, group: str, recipients: Sequence[str
         raise TestFlightResolutionError("testflight_tester_not_eligible")
 
 
-def _build_versions(client: httpx.Client, group: str, requested: str | None):
+def _build_versions(client: httpx.Client, group: str, requested: str | None, external: bool):
     resource = _fields(f"{group}/builds", BUILD_FIELDS)
     for entry, build in _list(client, resource, "builds"):
         number = build.get("version")
         if (
             build.get("processingState") != "VALID"
             or build.get("expired") is not False
+            or (external and build.get("buildAudienceType") != "APP_STORE_ELIGIBLE")
             or build.get("buildAudienceType") not in {"INTERNAL_ONLY", "APP_STORE_ELIGIBLE"}
             or not isinstance(number, str)
             or not _BUILD_NUMBER.fullmatch(number)
@@ -160,8 +170,9 @@ def _build_versions(client: httpx.Client, group: str, requested: str | None):
         version = f"{marketing} ({number})"
         if requested is not None and requested != version:
             continue
-        details = _get(client, _fields(f"{path}/buildBetaDetail", DETAIL_FIELDS))
-        if _attributes(details.get("data"), "buildBetaDetails").get("internalBuildState") == "IN_BETA_TESTING":
+        fields = detail_fields(external)
+        details = _get(client, _fields(f"{path}/buildBetaDetail", fields))
+        if _attributes(details.get("data"), "buildBetaDetails").get(fields[1]) == "IN_BETA_TESTING":
             yield version
 
 
@@ -173,7 +184,7 @@ def resolve(
     recipients: Sequence[str],
     client: httpx.Client,
 ) -> tuple[str, str]:
-    """Return the version label and Apple's general TestFlight instructions.
+    """Return the build label and the appropriate TestFlight destination.
 
     Supply a dedicated authenticated client for App Store Connect, and the private
     roster the calling workflow intends to contact. The URL is suitable for a
@@ -202,18 +213,19 @@ def resolve(
     matches = [group for entry, group in groups if entry.get("id") == target.group_id]
     if (
         len(matches) != 1
-        or matches[0].get("isInternalGroup") is not True
+        or matches[0].get("isInternalGroup") is not (not target.external)
+        or (target.external and matches[0].get("publicLinkEnabled") is not False)
         or matches[0].get("publicLinkEnabled") is True
     ):
         raise TestFlightResolutionError("testflight_private_group_missing")
 
     group = f"/v1/betaGroups/{target.group_id}"
-    versions = list(_build_versions(client, group, version))
+    versions = list(_build_versions(client, group, version, target.external))
     if not versions:
         raise TestFlightResolutionError("testflight_build_unavailable")
     def version_order(label: str) -> tuple:
         marketing, build = label[:-1].split(" (")
         return tuple(map(int, marketing.split("."))), tuple(map(int, build.split("."))), label
 
-    _check_recipients(client, group, recipients)
-    return max(versions, key=version_order), _TESTFLIGHT_HELP
+    _check_recipients(client, group, recipients, target.external)
+    return max(versions, key=version_order), TESTFLIGHT_STORE if target.external else _TESTFLIGHT_HELP

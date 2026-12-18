@@ -114,8 +114,8 @@ async function stopServer() {
  * `routeQuery` optionally sets el.route (e.g. 'entry?invite=tok-1').
  * Returns { page, log } — `log` captures every /api/** request.
  */
-async function newEntryPage(browser, { bootstrap = BOOTSTRAP, routeQuery = null, personalTeams = PERSONAL_TEAMS, personalContext = false, org = undefined, personalTeamsFailure = null, personalTeamsDelayMs = 0, personalTeamsHold = null, waitFeed = true, workspaces = null, invitations = [], i18nLocale = null, viewport = null } = {}) {
-  const page = viewport ? await browser.newPage({ viewport }) : await browser.newPage();
+async function newEntryPage(browser, { bootstrap = BOOTSTRAP, routeQuery = null, personalTeams = PERSONAL_TEAMS, personalContext = false, org = undefined, personalTeamsFailure = null, personalTeamsDelayMs = 0, personalTeamsHold = null, waitFeed = true, workspaces = null, invitations = [], i18nLocale = null, hasTouch = false, viewport = null } = {}) {
+  const page = viewport ? await browser.newPage({ viewport, hasTouch }) : await browser.newPage();
   const log = [];
   let feedCalls = 0;
 
@@ -1924,4 +1924,44 @@ test('guided existing staff member without a team can enter directly or see othe
     assert.equal(body.mode, 'coach');
     assert.equal(body.team_id, '');
   } finally { await browser.close(); }
+});
+
+test('touch entry controls keep a readable size without zooming the team form', async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const i18nLocale of ['es-ES', 'en']) {
+      const { page } = await newEntryPage(browser, {
+        workspaces: [], personalTeams: [], bootstrap: { ...BOOTSTRAP, contexts: [] },
+        i18nLocale, viewport: { width: 375, height: 667 }, hasTouch: true,
+      });
+      const root = page.locator('biq-onboard-app');
+      await root.locator('[data-guided-role="coach"]').check();
+      await root.locator('[data-guided-next]').click();
+      const form = root.locator('[data-entry-personal-create]');
+      const name = form.locator('input[name="name"]');
+      const draft = 'Club de baloncesto '.repeat(5);
+      await name.fill(draft);
+      for (const width of [320, 360, 375, 390, 430]) {
+        await page.setViewportSize({ width, height: 350 });
+        const controls = await form.locator('input, select').evaluateAll(fields =>
+          fields.map(field => {
+            const rect = field.getBoundingClientRect();
+            return [field.name, parseFloat(getComputedStyle(field).fontSize), rect.left, rect.right];
+          }));
+        assert.ok(controls.length >= 3);
+        for (const [field, size, left, right] of controls) {
+          assert.ok(size >= 16, `${i18nLocale} ${field} at ${width}: ${size}px`);
+          assert.ok(left >= 0 && right <= width, `${field}: ${left}–${right} at ${width}`);
+        }
+        await name.blur();
+        await name.focus();
+        assert.equal(await name.inputValue(), draft);
+      }
+      await page.evaluate(() => { document.documentElement.style.fontSize = '20px'; });
+      assert.ok(await name.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 20));
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
 });

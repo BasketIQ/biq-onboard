@@ -1919,3 +1919,16 @@
 .guided-profile { display: block; width: 100%; height: 160px; object-fit: contain; }
 .guided-footer { position: fixed; bottom: calc(var(--shell-footer-space, 0px) + env(safe-area-inset-bottom, 0px)); inset-inline: 16px; max-width: 640px; margin-inline: auto; z-index: 30; padding: 12px 0; background: var(--biq-color-surface, #f7f8fc); }
 .guided-footer button { width: 100%; }
+
+/* WebKit can retain focus zoom after the keyboard closes and the next
+   screen opens. Keep touch form text legible without limiting pinch zoom. */
+@media (any-pointer: coarse) {
+  :host input:not([type="checkbox"], [type="radio"], [type="file"], [type="color"]),
+  :host select,
+  :host select.onboard-input,
+  :host textarea {
+    box-sizing: border-box;
+    max-width: 100%;
+    font-size: max(16px, 1rem);
+  }
+}

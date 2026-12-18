@@ -107,18 +107,23 @@ def render_invitation(environment: str, invitation: Invitation) -> tuple[str, st
             join = "Unirme a la prueba" if es else "Join the test"
             install = "Instalar desde Google Play" if es else "Install from Google Play"
             buttons.extend((
-                (platform, f"{join} · {version}", url),
-                (platform, install, f"https://play.google.com/store/apps/details?id={package}"),
+                (platform, join, url,
+                 "1. Acepta la invitación" if es else "1. Accept the invitation",
+                 "Abre este enlace con la cuenta de Google que recibió la invitación. "
+                 "Confirma que quieres participar como tester y vuelve a este correo."
+                 if es else
+                 "Open this link with the Google Account that received the invitation. "
+                 "Confirm you want to join as a tester, then return to this email."),
+                (platform, install, f"https://play.google.com/store/apps/details?id={package}",
+                 f"2. Instala Chispa&Hoop · {version}" if es else f"2. Install Chispa&Hoop · {version}",
+                 "Si ya has aceptado, abre este enlace en tu móvil. "
+                 "Usa la misma cuenta en Google Play y pulsa Instalar."
+                 if es else
+                 "Once you’ve accepted, open this link on your phone. "
+                 "Use the same account in Google Play and tap Install."),
             ))
-            notes.append(
-                "En Android, únete primero a la prueba. Después, abre el enlace de instalación "
-                "en el navegador del móvil con la misma cuenta de Google."
-                if es else
-                "On Android, join the test first. Then open the install link "
-                "in your phone’s browser with the same Google Account."
-            )
         elif url == TESTFLIGHT_STORE:
-            buttons.append((platform, f"TestFlight · {version}", url))
+            buttons.append((platform, f"TestFlight · {version}", url, "", ""))
             name = "Chispa&Hoop Staging" if environment == "staging" else (
                 "Chispa&Hoop Entrenador" if es else "Chispa&Hoop Coach"
             )
@@ -128,7 +133,7 @@ def render_invitation(environment: str, invitation: Invitation) -> tuple[str, st
             )
         else:
             guide = "Guía TestFlight" if es else "TestFlight guide"
-            buttons.append((platform, f"{guide} · {version}", url))
+            buttons.append((platform, f"{guide} · {version}", url, "", ""))
             notes.append(
                 "Para acceder en iOS, acepta primero el correo de invitación de Apple y abre TestFlight."
                 if es else "To get access on iOS, first accept Apple's invitation email, then open TestFlight."

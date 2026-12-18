@@ -40,7 +40,7 @@ MAIL_COPY = {
 
 def render_email(
     kind: str, locale: str, *, branded: bool = True,
-    buttons: tuple[tuple[str, str, str], ...] = (), note: str = "", **values: str,
+    buttons: tuple[tuple[str, str, str, str, str], ...] = (), note: str = "", **values: str,
 ) -> tuple[str, str]:
     language = normalize_locale(locale)
     subject_template, body = MAIL_COPY[language][kind]
@@ -49,7 +49,12 @@ def render_email(
         body = body.replace("<p>", '<p style="margin:0 0 16px;">')
         body = body.replace('<a href="{link}">', '<a href="{link}" style="' + _BUTTON_STYLE + '">')
     content = body.format(**{key: escape(str(value), quote=True) for key, value in values.items()})
-    for platform, label, url in buttons:
+    if any(platform == "android" for platform, *_ in buttons):
+        content = ""
+    for platform, label, url, title, instruction in buttons:
+        if title:
+            content += f'<p style="margin:20px 0 4px;"><strong>{escape(title)}</strong></p>'
+            content += f'<p style="margin:0 0 12px;">{escape(instruction)}</p>'
         style = f' style="{_BUTTON_STYLE}"' if branded else ""
         text = escape(label)
         if branded:

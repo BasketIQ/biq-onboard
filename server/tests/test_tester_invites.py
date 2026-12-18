@@ -46,7 +46,8 @@ def test_auto_single_mail_per_account_with_the_right_versions_and_brand():
     dual = invitations[1]
     subject, html = render_invitation("staging", dual)
     assert "Staging (pruebas)" in subject
-    assert "Unirme a la prueba · 7" in html
+    assert "Unirme a la prueba" in html
+    assert "2. Instala Chispa&amp;Hoop · 7" in html
     assert "Guía TestFlight · 0.1.5 (8)" in html
     assert html.count('background-color:#ff8a3d;') == 3
     assert mail_copy.BRAND_IMAGE_SRC in html
@@ -441,7 +442,7 @@ def test_each_invite_attaches_only_its_rendered_pngs(monkeypatch, selection, sto
     invite = next(i for i in plan() if i.address.startswith(selection + "@"))
     subject, html = render_invitation("staging", invite)
     path_and_text = {
-        "android": ("Unirme a la prueba · 7" if invite.locale == "es-ES" else "Join the test · 7",
+        "android": ("Unirme a la prueba" if invite.locale == "es-ES" else "Join the test",
                     PLAY_TARGETS["staging"][1], "google-play-v1"),
         "ios": ("Guía TestFlight · 0.1.5 (8)" if invite.locale == "es-ES" else "TestFlight guide · 0.1.5 (8)",
                 "https://testflight.apple.com/join/Synthetic", "apple-ios-v1"),
@@ -488,3 +489,20 @@ def test_invite_opens_join_and_install_links_in_order(environment, package):
         else:
             assert html.index(join_link) < html.index(install_link)
             assert ("Instalar desde Google Play" if invite.locale == "es-ES" else "Install from Google Play") in html
+
+
+def test_android_instructions_surround_opt_in_and_precede_installation():
+    for invite in plan():
+        _, html = render_invitation("staging", invite)
+        if invite.address.startswith("ios@"):
+            assert "1. Accept" not in html and "2. Install" not in html
+            continue
+        steps = (
+            ("1. Acepta", "participar como tester", "vuelve a este correo", "Unirme a la prueba",
+             "2. Instala", "misma cuenta", "Instalar desde Google Play")
+            if invite.locale == "es-ES" else
+            ("1. Accept", "join as a tester", "return to this email", "Join the test",
+             "2. Install", "same account", "Install from Google Play")
+        )
+        offsets = [html.index(step) for step in steps]
+        assert offsets == sorted(offsets)

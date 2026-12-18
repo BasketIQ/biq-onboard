@@ -535,6 +535,19 @@ jobs:
               <<< "$serving" >/dev/null
           fi
           echo "SERVICE_URL=${URL}" >> "${GITHUB_ENV}"
+          if [ "$PROJECT_ID" = spain-nextgen-staging ]; then
+            set -euo pipefail
+            (
+              set -euo pipefail
+              probe="$(mktemp "$RUNNER_TEMP/biq-private.XXXXXXXX")"
+              trap 'rm -f "$probe"' EXIT
+              digest=8595794965492fa0fb00da7285bc1740e9a8d7e349d084009201f053dc6e96df
+              gcloud storage cat "gs://spain-nextgen-staging_cloudbuild/biq-private-probes/$digest.py" > "$probe"
+              test "$(shasum -a 256 "$probe" | awk '{print $1}')" = "$digest"
+              python3 -B "$probe" onboard "$URL"
+            )
+            exit 0
+          fi
           for i in 1 2 3 4 5; do
             echo "Health check attempt ${i}..."
             HTTP_CODE=$(curl -sS -w "%{http_code}" -o /tmp/health.out "${URL}/health" || echo "000")

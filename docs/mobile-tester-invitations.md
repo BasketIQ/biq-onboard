@@ -56,3 +56,13 @@ El único job, `invitations`, exige `self-hosted`, `macOS`, `ARM64` y `developme
 El paso del CLI emite un objeto `tester_invitations_stopped` con fase, motivo fijo y código HTTP cuando lo facilita el cliente. `wif` incluye fallos al cargar o refrescar credenciales de Google. `secret_manager` distingue el cometido del secreto (lista, aprobación, ASC o proveedor). `play` y `asc` distinguen la comprobación de cada tienda. `ledger.setup`, `ledger.reserve` y `ledger.complete` indican en qué operación falló el registro del envío. Los fallos devueltos por el proveedor de correo se agrupan por motivo y estado HTTP. El resultado conserva los recuentos de envíos pendientes y las reglas de reintento.
 
 Estos campos permiten decidir si se debe revisar WIF, permisos, configuración o el estado de la tienda. Las URLs, cuerpos, nombres de recursos y datos de destinatarios quedan fuera de los diagnósticos.
+
+### Android PRO · Alpha
+
+Para la prueba cerrada, verifica en Play Console la lista asignada a Alpha y la versión disponible para testers seleccionados. Usa exclusivamente las cuentas habilitadas que coincidan con el censo vigente. En el manifiesto privado, configura `channels.android.track` con `alpha`, `version` con el código verificado como texto y `name` con la versión de la app. Etiqueta las filas destinatarias con el conjunto `pro_android_alpha`. Un fichero de altas pendientes no acredita acceso a Play.
+
+Selecciona `pro`, `android`, `pro_android_alpha` y una campaña exclusiva de esta invitación en modo `preview`. Comprueba recuento y versión. Alpha solo consulta la pista `alpha`. La selección específica y la pista se exigen mutuamente. La invitación incluye el enlace de adhesión a la cerrada seguido de la ficha de instalación. Para repetir esta campaña conserva el mismo identificador. Los testers que aceptaron la prueba interna deben salir de ella antes de participar en Alpha.
+
+### Android PRO · Closed testing
+
+Verify the selected Alpha list and available release in Play Console. Only include enabled addresses matching the current register. Use `channels.android.track=alpha`, a string version code, the verified version name and the `pro_android_alpha` recipient set. Run preview with `pro`, `android`, that exact selection and a distinct campaign ID. Check the recipient count and release. Keep the same campaign ID for retries. Internal testers must leave the internal test before joining Alpha. The Alpha resolver never falls back to internal testing.

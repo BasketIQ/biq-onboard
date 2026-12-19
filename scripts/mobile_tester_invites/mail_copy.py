@@ -10,6 +10,7 @@ BRAND_IMAGE_ID = "chispa-mail-v1"
 BRAND_IMAGE_SRC = f'<img src="cid:{BRAND_IMAGE_ID}"'
 _STORE_ICONS = {"android": "google-play-v1", "ios": "apple-ios-v1"}
 INLINE_IMAGES = {
+    "testflight-guide": "testflight.png",
     BRAND_IMAGE_ID: f"{BRAND_IMAGE_ID}.png",
     _STORE_ICONS["android"]: "google-play.png",
     _STORE_ICONS["ios"]: "apple-ios.png",
@@ -22,6 +23,26 @@ _BUTTON_STYLE = (
 
 MAIL_COPY = {
     "es-ES": {
+        "ios-guide": (
+            "Chispa&Hoop · Cómo instalar la beta en tu iPhone",
+            "<p>Puedes instalar <b>TestFlight</b> ahora. En breve recibirás <b>otro correo de Apple</b> "
+            "con tu invitación personal. Guárdalo porque tendrás que abrirlo dos veces.</p>"
+            "<p><b>1. Instala TestFlight</b><br>Es la app gratuita de Apple para probar versiones beta. "
+            "Si ya la tienes, espera la invitación de Apple.</p>"
+            '<p><a href="{store}">Descargar TestFlight</a></p>'
+            "<p><b>2. Acepta la invitación a la beta</b><br>Cuando recibas la invitación de Apple, "
+            "ábrela en tu iPhone. Pulsa <b>Ver en TestFlight</b> (<b>View in TestFlight</b>) "
+            "y acepta participar en la beta.</p>"
+            "<aside><b>3. Vuelve al mismo correo de Apple</b><br>Cuando aparezca la pantalla para "
+            "canjear el código de desarrollador, <b>cierra TestFlight</b>. Abre de nuevo el mismo "
+            "correo de Apple y vuelve a pulsar <b>Ver en TestFlight</b>.</aside>"
+            "<p><b>4. Instala Chispa&amp;Hoop</b><br>En TestFlight, pulsa <b>Instalar</b> junto a "
+            "Chispa&amp;Hoop. Cuando termine la descarga, pulsa <b>Abrir</b>.</p>"
+            "<p>Para registrarte, usa la dirección en la que has recibido esta guía. "
+            "Te enviaremos la primera misión por separado.</p>"
+            "<p>Si no recibes la invitación de Apple o tienes problemas para instalar la app, "
+            "responde al WhatsApp de bienvenida.</p>",
+        ),
         "android-alpha": (
             "Chispa&Hoop · Tu invitación para Android",
             "<p>Abre este correo en tu Android. En Chrome y en Play Store, elige la cuenta de Google "
@@ -47,6 +68,23 @@ MAIL_COPY = {
         ),
     },
     "en": {
+        "ios-guide": (
+            "Chispa&Hoop · How to install the beta on your iPhone",
+            "<p>You can install <b>TestFlight</b> now. Apple will send a separate email with your "
+            "personal invitation. Keep it handy because you’ll open it twice.</p>"
+            "<p><b>1. Install TestFlight</b><br>This is Apple’s free app for testing beta versions. "
+            "If you already have it, wait for the email from Apple.</p>"
+            '<p><a href="{store}">Download TestFlight</a></p>'
+            "<p><b>2. Accept the beta invitation</b><br>Open Apple’s email on your iPhone. "
+            "Tap <b>View in TestFlight</b> and accept the invitation.</p>"
+            "<aside><b>3. Return to the same email from Apple</b><br>When the code redemption screen "
+            "appears, <b>close TestFlight</b>. Reopen Apple’s invitation and tap <b>View in TestFlight</b> again.</aside>"
+            "<p><b>4. Install Chispa&amp;Hoop</b><br>Tap <b>Install</b> next to Chispa&amp;Hoop, "
+            "then tap <b>Open</b> when the download finishes.</p>"
+            "<p>Sign up with the address that received this guide. Your first mission will arrive separately.</p>"
+            "<p>If Apple’s invitation doesn’t arrive or you need help installing the app, "
+            "reply to our welcome message on WhatsApp.</p>",
+        ),
         "android-alpha": (
             "Chispa&Hoop · Your Android invitation",
             "<p>Open this email on Android. In Chrome and the Play Store, select the Google Account "
@@ -81,6 +119,11 @@ def render_email(
     subject = subject_template.format(**values)
     if branded:
         body = body.replace("<p>", '<p style="margin:0 0 16px;">')
+        if kind == "ios-guide":
+            icon = f'<img src="cid:testflight-guide" width="24" height="24" alt="" style="{_ICON_STYLE}">'
+            body = body.replace('<a href="{store}">', '<a href="{store}" style="' + _BUTTON_STYLE + '">' + icon)
+            body = body.replace("<aside>", '<div style="background:#fff3e7;margin:16px 0;padding:12px;'
+                                'border-left:4px solid #ff8a3d;color:#4c3019;">').replace("</aside>", "</div>")
         if kind == "android-alpha":
             icon = f'<img src="cid:{_STORE_ICONS["android"]}" width="22" height="22" alt="" style="{_ICON_STYLE}">'
             for action in ("join", "install"):

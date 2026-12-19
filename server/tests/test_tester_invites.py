@@ -570,3 +570,20 @@ def test_iphone_guide_only_before_enrollment():
             plan(cohort | changes, **opts)
     with pytest.raises(InviteError):
         plan(cohort | dict(environment="staging"), **(opts | dict(environment="staging")))
+
+
+def test_mission_1_one_email_per_address_without_store_links():
+    name = "pro_mission_1"
+    roster = dict(ROSTER, environment="pro", purpose=name, channels={"mission": 1},
+                  recipients=[dict(row, locale="es-ES", sets=[name]) for row in ROSTER["recipients"]])
+    args = dict(environment="pro", platform="auto", selection=name, versions={}, resolve=None, now=NOW)
+    plan = make_plan(roster, **args)
+    assert len(plan) == 3
+    subject, html = render_invitation("pro", plan[0])
+    assert "Jornada 1" in subject and "Beta Tester" in html and "👍👎" in html
+    assert "cid:chispa-mail-v1" in html and "WhatsApp" not in html and "https://" not in html
+    for changes in (dict(selection="all"), dict(platform="ios"), dict(versions={"android": "11"})):
+        with pytest.raises(InviteError):
+            make_plan(roster, **{**args, **changes})
+    with pytest.raises(InviteError):
+        make_plan(dict(roster, purpose=None), **args)

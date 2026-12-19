@@ -541,3 +541,32 @@ def test_alpha_plan_rejects_mismatched_selection_track_or_internal_url(env, plat
     roster["channels"]["android"]["track"] = track
     with pytest.raises(InviteError, match="play_alpha_"):
         plan(roster, environment=env, platform=platform, selection=selection)
+
+
+def test_iphone_guide_only_before_enrollment():
+    def unexpected(*args):
+        pytest.fail("No Apple or Play call for the setup guide")
+
+    cohort = dict(ROSTER, environment="pro", purpose="pro_ios_guide",
+                  channels={"ios": {"guide_only": True}},
+                  recipients=[dict(email=f"{lang}@example.test", sets=["pro_ios_guide"],
+                                   locale=lang, platforms=["ios"]) for lang in ["es-ES", "en"]])
+    opts = dict(environment="pro", platform="ios", selection="pro_ios_guide", resolve=unexpected)
+    invitations = plan(cohort, **opts)
+    assert len(invitations) == 2
+    for invite in invitations:
+        subject, body = render_invitation("pro", invite)
+        assert "iPhone" in subject and "cid:testflight-guide" in body
+        assert body.count("https://apps.apple.com/app/id899247664") == 1
+        assert "join/" not in body and "google-play" not in body and "Jornada 1" not in body
+        assert body.index("2. ") < body.index("3. ") < body.index("4. ")
+        assert ("cierra TestFlight" if invite.locale == "es-ES" else "close TestFlight") in body
+    for changes in (dict(platform="auto"), dict(platform="android"), dict(selection="all"),
+                    dict(versions={"ios": "8"})):
+        with pytest.raises(InviteError):
+            plan(cohort, **(opts | changes))
+    for changes in (dict(purpose="other"), dict(channels={"ios": {"external": True}})):
+        with pytest.raises(InviteError):
+            plan(cohort | changes, **opts)
+    with pytest.raises(InviteError):
+        plan(cohort | dict(environment="staging"), **(opts | dict(environment="staging")))

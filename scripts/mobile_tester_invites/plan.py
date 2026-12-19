@@ -16,6 +16,7 @@ from .locales import normalize_locale
 from .play import PLAY_TARGETS, PRO_ALPHA_URL
 from .testflight import TESTFLIGHT_STORE
 
+IOS_GUIDE = "pro_ios_guide"
 PLATFORMS = ("android", "ios")
 _MAX_ATTESTATION_AGE = timedelta(hours=12)
 _EMAIL = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
@@ -62,6 +63,15 @@ def make_plan(
     now: datetime | None = None,
 ) -> list[Invitation]:
     channels, rows = _select(roster, environment, selection, now or datetime.now(timezone.utc))
+    if selection == IOS_GUIDE or roster.get("purpose") == IOS_GUIDE:
+        if (selection != IOS_GUIDE or roster.get("purpose") != IOS_GUIDE
+                or (environment, platform) != ("pro", "ios") or any(versions.values())
+                or channels != {"ios": {"guide_only": True}}
+                or any(row["platforms"] != ["ios"] for row in rows)):
+            raise InviteError("invalid_guide_scope")
+        # Instructions precede Apple enrollment. No build, acceptance link or store API.
+        return [Invitation(row["email"], row["locale"], (("ios", IOS_GUIDE, TESTFLIGHT_STORE),))
+                for row in sorted(rows, key=lambda row: row["email"])]
     selected_platforms = PLATFORMS if platform == "auto" else (platform,)
     chosen = {
         candidate for candidate in selected_platforms
@@ -104,6 +114,10 @@ def _digest(key: bytes, value: object) -> str:
 
 
 def render_invitation(environment: str, invitation: Invitation) -> tuple[str, str]:
+    if invitation.destinations == (("ios", IOS_GUIDE, TESTFLIGHT_STORE),):
+        if environment != "pro":
+            raise InviteError("invalid_guide_scope")
+        return render_email("ios-guide", invitation.locale, store=TESTFLIGHT_STORE)
     es = invitation.locale == "es-ES"
     if (environment == "pro" and len(invitation.destinations) == 1
             and invitation.destinations[0][0] == "android" and invitation.destinations[0][2] == PRO_ALPHA_URL):

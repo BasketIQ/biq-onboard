@@ -66,3 +66,9 @@ Selecciona `pro`, `android`, `pro_android_alpha` y una campaña exclusiva de est
 ### Android PRO · Closed testing
 
 Verify the selected Alpha list and available release in Play Console. Only include enabled addresses matching the current register. Use `channels.android.track=alpha`, a string version code, the verified version name and the `pro_android_alpha` recipient set. Run preview with `pro`, `android`, that exact selection and a distinct campaign ID. Check the recipient count and release. Keep the same campaign ID for retries. Internal testers must leave the internal test before joining Alpha. The Alpha resolver never falls back to internal testing.
+
+### Guía previa de iPhone / iPhone setup guide
+
+Para enviar únicamente la guía previa, usar PRO, iOS y la selección privada `pro_ios_guide`. El censo de Reporting debe tener el mismo valor en `purpose`, filas exclusivas de iOS y `channels={"ios":{"guide_only":true}}`. Dejar las versiones vacías. La guía incluye el icono y la descarga de TestFlight. No invoca App Store Connect. Previsualizar antes de enviar y mantener el mismo identificador de campaña en reintentos.
+
+The PRO iOS guide requires the same explicit selection and private roster purpose, iOS-only rows, guide-only channel and empty build inputs. It sends setup instructions before enrollment, without accessing Apple or assigning builds. Preview before sending and reuse the campaign ID for retries.

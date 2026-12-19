@@ -1,6 +1,7 @@
 """Manual tester invitations. All operator-visible results are aggregate."""
 
 import hashlib
+from importlib.resources import files
 import hmac
 import json
 import re
@@ -16,6 +17,7 @@ from .locales import normalize_locale
 from .play import PLAY_TARGETS, PRO_ALPHA_URL
 from .testflight import TESTFLIGHT_STORE
 
+MISSION = "pro_mission_1"
 IOS_GUIDE = "pro_ios_guide"
 PLATFORMS = ("android", "ios")
 _MAX_ATTESTATION_AGE = timedelta(hours=12)
@@ -63,6 +65,15 @@ def make_plan(
     now: datetime | None = None,
 ) -> list[Invitation]:
     channels, rows = _select(roster, environment, selection, now or datetime.now(timezone.utc))
+    if selection == MISSION or roster.get("purpose") == MISSION:
+        if (selection != MISSION or roster.get("purpose") != MISSION
+                or (environment, platform) != ("pro", "auto") or any(versions.values())
+                or channels != {"mission": 1} or len(rows) != len(roster["recipients"])
+                or any(row["locale"] != "es-ES" for row in rows)):
+            raise InviteError("invalid_mission_scope")
+        # A single approved message per unique address, even for dual-platform testers.
+        return [Invitation(row["email"], row["locale"], (("mission", MISSION, ""),))
+                for row in sorted(rows, key=lambda row: row["email"])]
     if selection == IOS_GUIDE or roster.get("purpose") == IOS_GUIDE:
         if (selection != IOS_GUIDE or roster.get("purpose") != IOS_GUIDE
                 or (environment, platform) != ("pro", "ios") or any(versions.values())
@@ -114,6 +125,11 @@ def _digest(key: bytes, value: object) -> str:
 
 
 def render_invitation(environment: str, invitation: Invitation) -> tuple[str, str]:
+    if invitation.destinations == (("mission", MISSION, ""),):
+        if environment != "pro" or invitation.locale != "es-ES":
+            raise InviteError("invalid_mission_scope")
+        return ('Chispa&Hoop · Jornada 1 — Crea tus dos primeros equipos',
+                files(__package__).joinpath("mission_1_es.html").read_text(encoding="utf-8"))
     if invitation.destinations == (("ios", IOS_GUIDE, TESTFLIGHT_STORE),):
         if environment != "pro":
             raise InviteError("invalid_guide_scope")

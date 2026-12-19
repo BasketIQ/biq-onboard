@@ -22,6 +22,24 @@ _BUTTON_STYLE = (
 
 MAIL_COPY = {
     "es-ES": {
+        "android-alpha": (
+            "Chispa&Hoop · Tu invitación para Android",
+            "<p>Abre este correo en tu Android. En Chrome y en Play Store, elige la cuenta de Google "
+            "que nos diste para la beta.</p>"
+            "<p><strong>1. Únete a la prueba</strong><br>"
+            "Pulsa el botón y acepta participar en Google Play. Este paso te da acceso a la beta. "
+            "No hace falta esperar otro correo de Google.</p>"
+            '<p><a href="{join}">Unirme a la prueba</a></p>'
+            "<p><strong>2. Instala Chispa&amp;Hoop</strong><br>"
+            "Cuando Google confirme que ya eres tester, vuelve a este correo, abre la ficha y pulsa "
+            "<strong>Instalar</strong>.</p>"
+            '<p><a href="{install}">Instalar desde Google Play</a></p>'
+            "<p><strong>¿Aparece «Elemento no encontrado»?</strong><br>"
+            "Comprueba la cuenta activa en Play Store. Espera unos minutos y abre de nuevo el segundo "
+            "enlace en Chrome. Si sigue fallando, responde al WhatsApp de bienvenida.</p>"
+            "<p>Regístrate con el correo que nos diste para la beta. En el correo de la "
+            "<strong>Jornada 1</strong> encontrarás los primeros pasos.</p>",
+        ),
         "mobile-test": (
             "Tu invitación para probar Chispa&Hoop · {environment}",
             '<p>Ya puedes instalar Chispa&amp;Hoop desde la tienda y probar el entorno {environment}.</p>'
@@ -29,6 +47,22 @@ MAIL_COPY = {
         ),
     },
     "en": {
+        "android-alpha": (
+            "Chispa&Hoop · Your Android invitation",
+            "<p>Open this email on Android. In Chrome and the Play Store, select the Google Account "
+            "you gave us for the beta.</p>"
+            "<p><strong>1. Join the test</strong><br>Tap the button and accept the invitation on Google Play. "
+            "This gives you access to the beta. You don’t need to wait for an email from Google.</p>"
+            '<p><a href="{join}">Join the test</a></p>'
+            "<p><strong>2. Install Chispa&amp;Hoop</strong><br>Once Google confirms you’re a tester, "
+            "come back to this email, open the listing and tap <strong>Install</strong>.</p>"
+            '<p><a href="{install}">Install from Google Play</a></p>'
+            "<p><strong>Seeing “Item not found”?</strong><br>Check the active account in the Play Store. "
+            "Wait a few minutes and reopen the second link in Chrome. If it still fails, reply to "
+            "our welcome message on WhatsApp.</p>"
+            "<p>Sign up with the email you gave us for the beta. Your <strong>Day 1</strong> "
+            "email will walk you through your first steps.</p>",
+        ),
         "mobile-test": (
             "Your Chispa&Hoop test invitation · {environment}",
             '<p>You can now install Chispa&amp;Hoop from the store and try the {environment} environment.</p>'
@@ -47,7 +81,11 @@ def render_email(
     subject = subject_template.format(**values)
     if branded:
         body = body.replace("<p>", '<p style="margin:0 0 16px;">')
-        body = body.replace('<a href="{link}">', '<a href="{link}" style="' + _BUTTON_STYLE + '">')
+        if kind == "android-alpha":
+            icon = f'<img src="cid:{_STORE_ICONS["android"]}" width="22" height="22" alt="" style="{_ICON_STYLE}">'
+            for action in ("join", "install"):
+                anchor = '<a href="{' + action + '}"'
+                body = body.replace(anchor + '>', anchor + ' style="' + _BUTTON_STYLE + '">' + icon)
     content = body.format(**{key: escape(str(value), quote=True) for key, value in values.items()})
     if any(platform == "android" for platform, *_ in buttons):
         content = ""

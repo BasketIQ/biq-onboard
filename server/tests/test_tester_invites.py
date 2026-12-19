@@ -506,3 +506,38 @@ def test_android_instructions_surround_opt_in_and_precede_installation():
         )
         offsets = [html.index(step) for step in steps]
         assert offsets == sorted(offsets)
+
+
+def _alpha_roster():
+    return dict(ROSTER, environment="pro", channels={"android": {"track": "alpha", "version": "11"}},
+                recipients=[dict(row, sets=["pro_android_alpha"]) for row in ROSTER["recipients"]])
+
+
+def test_alpha_android_only_templates_and_links():
+    def closed(*args):
+        return "0.1.5 (11)", "https://play.google.com/apps/testing/com.chispahoop.app"
+    invites = plan(_alpha_roster(), environment="pro", platform="android", selection="pro_android_alpha",
+                   resolve=closed)
+    assert len(invites) == 2
+    for invite in invites:
+        subject, html = render_invitation("pro", invite)
+        assert "Android" in subject
+        assert html.count('cid:google-play-v1') == 2
+        assert html.index(closed()[1]) < html.index("store/apps/details?id=com.chispahoop.app")
+        assert "internaltest" not in html and "TestFlight" not in html
+        assert ("Elemento no encontrado" if invite.locale == "es-ES" else "Item not found") in html
+
+
+@pytest.mark.parametrize("env,platform,selection,track", [
+    ("staging", "android", "pro_android_alpha", "alpha"),
+    ("pro", "auto", "pro_android_alpha", "alpha"),
+    ("pro", "android", "all", "alpha"),
+    ("pro", "android", "pro_android_alpha", "internal"),
+    ("pro", "android", "pro_android_alpha", "alpha"),
+])
+def test_alpha_plan_rejects_mismatched_selection_track_or_internal_url(env, platform, selection, track):
+    roster = _alpha_roster()
+    roster["environment"] = env
+    roster["channels"]["android"]["track"] = track
+    with pytest.raises(InviteError, match="play_alpha_"):
+        plan(roster, environment=env, platform=platform, selection=selection)

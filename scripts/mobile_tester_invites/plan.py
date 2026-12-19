@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from .diagnostics import InviteError
 from .mail_copy import render_email
 from .locales import normalize_locale
-from .play import PLAY_TARGETS
+from .play import PLAY_TARGETS, PRO_ALPHA_URL
 from .testflight import TESTFLIGHT_STORE
 
 PLATFORMS = ("android", "ios")
@@ -69,12 +69,18 @@ def make_plan(
     }
     if not chosen or any(version and candidate not in chosen for candidate, version in versions.items()):
         raise InviteError("no_eligible_platform_or_unused_version")
+    # A closed test invitation must never silently use the previous internal roster.
+    alpha = "android" in chosen and channels["android"].get("track") == "alpha"
+    if alpha != (selection == "pro_android_alpha") or (alpha and (environment, platform) != ("pro", "android")):
+        raise InviteError("play_alpha_selection_mismatch")
     destinations = {}
     for candidate in PLATFORMS:
         if candidate not in chosen:
             continue
         authorized = [row["email"] for row in rows if candidate in row["platforms"]]
         version, url = resolve(candidate, environment, versions.get(candidate), channels[candidate], authorized)
+        if candidate == "android" and alpha and url != PRO_ALPHA_URL:
+            raise InviteError("play_alpha_destination_mismatch")
         host = urlsplit(url).netloc
         valid_host = host == "play.google.com" if candidate == "android" else (
             host == "testflight.apple.com" or url == TESTFLIGHT_STORE
@@ -99,6 +105,12 @@ def _digest(key: bytes, value: object) -> str:
 
 def render_invitation(environment: str, invitation: Invitation) -> tuple[str, str]:
     es = invitation.locale == "es-ES"
+    if (environment == "pro" and len(invitation.destinations) == 1
+            and invitation.destinations[0][0] == "android" and invitation.destinations[0][2] == PRO_ALPHA_URL):
+        return render_email(
+            "android-alpha", invitation.locale, join=PRO_ALPHA_URL,
+            install=f"https://play.google.com/store/apps/details?id={PLAY_TARGETS[environment][0]}",
+        )
     buttons = []
     notes = []
     for platform, version, url in invitation.destinations:

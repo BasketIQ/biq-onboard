@@ -17,7 +17,10 @@ from .locales import normalize_locale
 from .play import PLAY_TARGETS, PRO_ALPHA_URL
 from .testflight import TESTFLIGHT_STORE
 
-MISSION = "pro_mission_1"
+MISSIONS = {
+    "pro_mission_1": (1, "Jornada 1 — Crea tus dos primeros equipos"),
+    "pro_mission_2": (2, "Misión 2 — Planifica tu temporada"),
+}
 IOS_GUIDE = "pro_ios_guide"
 PLATFORMS = ("android", "ios")
 _MAX_ATTESTATION_AGE = timedelta(hours=12)
@@ -65,14 +68,14 @@ def make_plan(
     now: datetime | None = None,
 ) -> list[Invitation]:
     channels, rows = _select(roster, environment, selection, now or datetime.now(timezone.utc))
-    if selection == MISSION or roster.get("purpose") == MISSION:
-        if (selection != MISSION or roster.get("purpose") != MISSION
+    if selection.startswith("pro_mission_") or str(roster.get("purpose")).startswith("pro_mission_"):
+        if (selection not in MISSIONS or roster.get("purpose") != selection
                 or (environment, platform) != ("pro", "auto") or any(versions.values())
-                or channels != {"mission": 1} or len(rows) != len(roster["recipients"])
+                or channels != {"mission": MISSIONS[selection][0]} or len(rows) != len(roster["recipients"])
                 or any(row["locale"] != "es-ES" for row in rows)):
             raise InviteError("invalid_mission_scope")
         # A single approved message per unique address, even for dual-platform testers.
-        return [Invitation(row["email"], row["locale"], (("mission", MISSION, ""),))
+        return [Invitation(row["email"], row["locale"], (("mission", selection, ""),))
                 for row in sorted(rows, key=lambda row: row["email"])]
     if selection == IOS_GUIDE or roster.get("purpose") == IOS_GUIDE:
         if (selection != IOS_GUIDE or roster.get("purpose") != IOS_GUIDE
@@ -125,11 +128,14 @@ def _digest(key: bytes, value: object) -> str:
 
 
 def render_invitation(environment: str, invitation: Invitation) -> tuple[str, str]:
-    if invitation.destinations == (("mission", MISSION, ""),):
-        if environment != "pro" or invitation.locale != "es-ES":
+    if any(dest[0] == "mission" for dest in invitation.destinations):
+        selection = invitation.destinations[0][1]
+        if (environment != "pro" or invitation.locale != "es-ES" or selection not in MISSIONS
+                or invitation.destinations != (("mission", selection, ""),)):
             raise InviteError("invalid_mission_scope")
-        return ('Chispa&Hoop · Jornada 1 — Crea tus dos primeros equipos',
-                files(__package__).joinpath("mission_1_es.html").read_text(encoding="utf-8"))
+        number, title = MISSIONS[selection]
+        return (f"Chispa&Hoop · {title}",
+                files(__package__).joinpath(f"mission_{number}_es.html").read_text(encoding="utf-8"))
     if invitation.destinations == (("ios", IOS_GUIDE, TESTFLIGHT_STORE),):
         if environment != "pro":
             raise InviteError("invalid_guide_scope")

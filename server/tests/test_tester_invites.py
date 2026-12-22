@@ -587,3 +587,32 @@ def test_mission_1_one_email_per_address_without_store_links():
             make_plan(roster, **{**args, **changes})
     with pytest.raises(InviteError):
         make_plan(dict(roster, purpose=None), **args)
+
+
+def test_mission_2_one_message_per_address_and_isolated_approval():
+    def mission(n):
+        name = f"pro_mission_{n}"
+        roster = dict(ROSTER, environment="pro", purpose=name, channels={"mission": n},
+                      recipients=[dict(row, locale="es-ES", sets=[name]) for row in ROSTER["recipients"]])
+        return roster, dict(environment="pro", platform="auto", selection=name,
+                            versions={}, resolve=None, now=NOW)
+
+    roster, args = mission(2)
+    plan = make_plan(roster, **args)
+    assert len(plan) == len({row.address for row in plan}) == 3
+    subject, html = render_invitation("pro", plan[0])
+    assert subject == "Chispa&Hoop · Misión 2 — Planifica tu temporada" and "Jornada 1" not in html
+    for part in ("Planificación", "frecuencia semanal", "calendario de competición",
+                 "Hoopie", "misión 3", "👍👎", "cid:chispa-mail-v1"):
+        assert part in html
+    previous, first = mission(1)
+    assert approval_code(KEY, "pro", plan) != approval_code(KEY, "pro", make_plan(previous, **first))
+    for changes in (dict(selection="all"), dict(platform="android"), dict(environment="staging"),
+                    dict(selection="pro_mission_1"), dict(versions={"ios": "9"})):
+        with pytest.raises(InviteError):
+            make_plan(roster, **{**args, **changes})
+    with pytest.raises(InviteError):
+        make_plan(dict(roster, channels={"mission": 1}), **args)
+    unknown, third = mission(3)
+    with pytest.raises(InviteError):
+        make_plan(unknown, **third)

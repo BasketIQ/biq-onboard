@@ -1840,7 +1840,7 @@ test('guided existing user chooses a session profile and can open the creation f
   await personalTeam.check();
   await director.getByRole('radio',{name:'Club Norte',exact:true}).check();
   assert.equal(await root.locator('[data-guided-choice]:checked').count(),1);
-  await coach.getByRole('button',{name:'+ Crear equipo Personal',exact:true}).click();
+  await coach.getByRole('button',{name:'Crear equipo',exact:true}).click();
   assert.equal(await root.locator('[data-entry-personal-create]').count(),1);
   await root.getByRole('button',{name:'Atrás',exact:true}).click();
   await director.getByRole('button',{name:'+ Crear Club',exact:true}).click();

@@ -60,6 +60,7 @@ export function guidedEntry(s: GuidedEntryState, forms: {coach: string; director
     const unassignedClubs = clubAccess.map(({ entry, index }) =>
       option(`${index}:waiting`, copy.enterClub, entry.name),
     ).join('');
+    const explainPersonal = s.entries.some(entry => entry.kind === "club") || s.createClub;
     const clubs = s.entries.map((entry, index) =>
       entry.kind === 'club' && entry.can_direct ? option(`${index}:director`, entry.name) : '',
     ).join('');
@@ -69,7 +70,8 @@ export function guidedEntry(s: GuidedEntryState, forms: {coach: string; director
         <section aria-labelledby="guided-coach-title">
           <h2 id="guided-coach-title">${copy.coach}</h2>
           ${teams}${unassignedClubs}
-          ${s.createTeam ? `<button class="entry-create" type="button" data-guided-create="coach" ${disabled}>${copy.createPersonalTeam}</button>` : ''}
+          ${s.createTeam ? `<button class="entry-create" type="button" data-guided-create="coach" ${explainPersonal ? 'aria-describedby="entry-personal-help"' : ''} ${disabled}><span aria-hidden="true">+</span> ${copy.createPersonalTeam}</button>
+            ${explainPersonal ? `<p class="entry-note" id="entry-personal-help">${copy.personalTeamHelp}</p>` : ''}` : ''}
         </section>
         ${clubs || s.createClub ? `<section aria-labelledby="guided-director-title">
           <h2 id="guided-director-title">${copy.directorSection}</h2>

@@ -20,6 +20,7 @@ from .testflight import TESTFLIGHT_STORE
 MISSIONS = {
     "pro_mission_1": (1, "Jornada 1 — Crea tus dos primeros equipos"),
     "pro_mission_2": (2, "Misión 2 — Planifica tu temporada"),
+    "pro_mission_3": (3, "Misión 3 — Diseña y dirige tus entrenamientos"),
 }
 IOS_GUIDE = "pro_ios_guide"
 PLATFORMS = ("android", "ios")

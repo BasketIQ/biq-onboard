@@ -613,6 +613,15 @@ def test_mission_2_one_message_per_address_and_isolated_approval():
             make_plan(roster, **{**args, **changes})
     with pytest.raises(InviteError):
         make_plan(dict(roster, channels={"mission": 1}), **args)
-    unknown, third = mission(3)
+    current, third_args = mission(3)
+    third_plan = make_plan(current, **third_args)
+    assert len({row.address for row in third_plan}) == len(third_plan) == 3
+    assert approval_code(KEY, "pro", third_plan) != approval_code(KEY, "pro", plan)
+    subject, html = render_invitation("pro", third_plan[0])
+    assert subject == "Chispa&Hoop · Misión 3 — Diseña y dirige tus entrenamientos"
+    for part in ("3 objetivos de baloncesto y 2 físicos", "90 minutos", "informe de asistencia",
+                 "Sin planificación", "manualmente", "👍👎", "cid:chispa-mail-v1"):
+        assert part in html
+    unknown, fourth = mission(4)
     with pytest.raises(InviteError):
-        make_plan(unknown, **third)
+        make_plan(unknown, **fourth)

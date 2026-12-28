@@ -87,3 +87,23 @@ class StorageTests(unittest.TestCase):
                 HTTPError('u', 403, '', None, None), HTTPError('u', 403, '', None, None)]):
             result = p.statistics(p.dt.date(2026, 12, 14))
             self.assertEqual(result, {'http':403, 'phase':'list'})
+
+
+class InstallTests(unittest.TestCase):
+    def stats(self, rows, header="Date,Package Name,Country,Daily Device Installs"):
+        return p.statistics(p.dt.date(2026, 12, 28), lambda _: (header+"\n"+rows).encode("utf-16-le"))
+
+    def test_partial_day_never_undercounted(self):
+        rows = ("2026-12-26,com.chispahoop.app,ES,0\n"
+                "2026-12-27,com.chispahoop.app,GB,5\n"
+                "2026-12-27,com.chispahoop.app,ES,\n"
+                "2026-12-28,com.chispahoop.app,ES,9\n")
+        result = self.stats(rows)
+        self.assertEqual(result["history"], {"2026-12-26": 0})
+        self.assertEqual(result["incomplete_days"], 1)
+
+    def test_fixed_codes(self):
+        self.assertEqual(self.stats("", "sensitive"), {"error":"missing_date"})
+        self.assertEqual(self.stats("2026-12-27,com.chispahoop.app,ES,-"), {"error":"suppressed"})
+        self.assertEqual(self.stats("2026-12-27,private,ES,2"), {"error":"package"})
+        self.assertEqual(p.statistics(p.dt.date.today(), lambda _: b'\xff'), {"error":"encoding"})

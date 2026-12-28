@@ -108,26 +108,68 @@ def capture(env, read=get):
             "at": dt.datetime.now(dt.timezone.utc).isoformat()}
 
 
-def installs(raw, month, before):
-    encoding = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
-    records = csv.DictReader(io.StringIO(raw.decode(encoding)))
-    totals, seen = {}, set()
+class StatsError(ValueError):
+    """Fixed diagnostic codes only; never export CSV contents."""
+
+
+def parse_month(raw, month, before):
+    if not raw:
+        raise StatsError("empty")
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        encoding = "utf-16"
+    elif raw.startswith(b"D\0a\0"):
+        encoding = "utf-16-le"
+    else:
+        encoding = "utf-8-sig"
+    records = csv.DictReader(io.StringIO(raw.decode(encoding), newline=""), strict=True)
+    fields = [k.strip() for k in records.fieldnames or []]
+    if len(set(fields)) != len(fields):
+        raise StatsError("duplicate_column")
+    for field in ("Date", "Country", "Package Name", "Daily Device Installs"):
+        if field not in fields:
+            raise StatsError("missing_" + field.lower().replace(" ", "_"))
+    records.fieldnames = fields
+    totals, seen, suppressed = {}, set(), set()
     for r in records:
-        day = dt.date.fromisoformat(r["Date"])
+        if None in r or None in r.values():
+            raise StatsError("row_width")
+        try:
+            day = dt.date.fromisoformat(r["Date"].strip())
+        except ValueError:
+            raise StatsError("date") from None
         region = r["Country"].strip().upper()
-        value = r["Daily Device Installs"]
-        if (r["Package Name"] != PACKAGES["pro"] or day.strftime("%Y%m") != month
-                or not region or region in ("ALL", "TOTAL") or (day, region) in seen):
-            raise ValueError("scope")
+        value = r["Daily Device Installs"].strip()
+        if r["Package Name"].strip() != PACKAGES["pro"]:
+            raise StatsError("package")
+        if day.strftime("%Y%m") != month:
+            raise StatsError("month")
+        if not region or region in ("ALL", "TOTAL"):
+            raise StatsError("region")
+        if (day, region) in seen:
+            raise StatsError("duplicate_region")
         seen.add((day, region))
         if day >= before:
             continue
-        if not value.isdigit():
-            raise ValueError("suppressed")
+        if not value.isascii() or not value.isdecimal() or len(value) > 15:
+            suppressed.add(day)
+            continue
         totals[day] = totals.get(day, 0) + int(value)
+    for day in suppressed:
+        totals.pop(day, None)
+    if suppressed and not totals:
+        raise StatsError("suppressed")
+    return totals, suppressed
+
+
+def installs(raw, month, before):
+    totals, suppressed = parse_month(raw, month, before)
     if totals:
         day = max(totals)
-        return {"day": day.isoformat(), "devices": totals[day], "package": PACKAGES["pro"]}
+        result = {"day": day.isoformat(), "devices": totals[day], "package": PACKAGES["pro"]}
+        if suppressed:
+            result["incomplete_days"] = len(suppressed)
+        result["history"] = {d.isoformat(): totals[d] for d in sorted(totals)}
+        return result
 
 
 STORAGE = "https://storage.googleapis.com/storage/v1/b/pubsite_prod_6298766461333913661/o"
@@ -160,7 +202,7 @@ def storage_read(url):
     with urllib.request.build_opener(NoRedirect).open(request, timeout=20) as response:
         raw = response.read(8_000_001)
         if len(raw) > 8_000_000:
-            raise ValueError("size")
+            raise StatsError("size")
         return raw
 
 
@@ -174,15 +216,26 @@ def statistics(before, read=download):
         except urllib.error.HTTPError as error:
             if error.code != 404:
                 return failure(error)
-        except (OSError, KeyError, ValueError, TypeError, AttributeError, csv.Error):
-            return {"error": "invalid_or_unavailable"}
+        except StatsError as error:
+            return {"error": str(error)}
+        except UnicodeError:
+            return {"error": "encoding"}
+        except csv.Error:
+            return {"error": "csv"}
+        except TimeoutError:
+            return {"error": "timeout"}
+        except OSError:
+            return {"error": "download"}
+        except (KeyError, ValueError, TypeError, AttributeError):
+            return {"error": "response"}
     return {"error": "no_report"}
 
 
 if __name__ == "__main__":
     snapshot = capture(os.environ["TARGET"])
-    if os.environ["TARGET"] == "pro" and os.environ.get("STATS_TOKEN"):
-        snapshot["installs"] = statistics(dt.datetime.now(ZoneInfo("Europe/Madrid")).date())
+    if os.environ["TARGET"] == "pro":
+        snapshot["installs"] = (statistics(dt.datetime.now(ZoneInfo("Europe/Madrid")).date())
+                                if os.environ.get("STATS_TOKEN") else {"error": "identity"})
     with open("play-report.json", "x", encoding="utf-8") as out:
         json.dump(snapshot, out, sort_keys=True)
     if not isinstance(snapshot["tracks"]["internal"], list) or not snapshot["tracks"]["internal"]:

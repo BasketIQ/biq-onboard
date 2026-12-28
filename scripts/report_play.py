@@ -112,7 +112,7 @@ class StatsError(ValueError):
     """Fixed diagnostic codes only; never export CSV contents."""
 
 
-def parse_month(raw, month, before):
+def parse_month(raw, month, before, *, scoped=False):
     if not raw:
         raise StatsError("empty")
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
@@ -122,14 +122,26 @@ def parse_month(raw, month, before):
     else:
         encoding = "utf-8-sig"
     records = csv.DictReader(io.StringIO(raw.decode(encoding), newline=""), strict=True)
-    fields = [k.strip() for k in records.fieldnames or []]
+    # Google has exported both title-case and sentence-case labels.
+    canonical = ("Date", "Country", "Package Name", "Daily Device Installs",
+                 "Daily Device Uninstalls", "Daily Device Upgrades")
+    aliases = {k.casefold(): k for k in canonical}
+    aliases.update({"package": "Package Name", "application id": "Package Name",
+                    "app id": "Package Name"})
+    fields = [aliases.get(k.strip().casefold(), k.strip()) for k in records.fieldnames or []]
     if len(set(fields)) != len(fields):
         raise StatsError("duplicate_column")
     for field in ("Date", "Country", "Package Name", "Daily Device Installs"):
+        # Only the fixed, authenticated bucket path establishes package scope
+        # when this dimension is absent. Imports must carry the package.
+        if field == "Package Name" and scoped and not any(
+                "package" in x.lower() or "app id" in x.lower() for x in fields):
+            continue
         if field not in fields:
             raise StatsError("missing_" + field.lower().replace(" ", "_"))
     records.fieldnames = fields
     totals, seen, suppressed = {}, set(), set()
+    extras = {key: {} for key in canonical[4:] if key in fields}
     for r in records:
         if None in r or None in r.values():
             raise StatsError("row_width")
@@ -139,7 +151,7 @@ def parse_month(raw, month, before):
             raise StatsError("date") from None
         region = r["Country"].strip().upper()
         value = r["Daily Device Installs"].strip()
-        if r["Package Name"].strip() != PACKAGES["pro"]:
+        if r.get("Package Name", PACKAGES["pro"]).strip() != PACKAGES["pro"]:
             raise StatsError("package")
         if day.strftime("%Y%m") != month:
             raise StatsError("month")
@@ -154,18 +166,28 @@ def parse_month(raw, month, before):
             suppressed.add(day)
             continue
         totals[day] = totals.get(day, 0) + int(value)
+        for name, days in extras.items():
+            n = r[name].strip()
+            if not n.isascii() or not n.isdecimal() or len(n) > 15:
+                days[day] = None
+            elif days.get(day, 0) is not None:
+                days[day] = days.get(day, 0) + int(n)
     for day in suppressed:
         totals.pop(day, None)
     if suppressed and not totals:
         raise StatsError("suppressed")
-    return totals, suppressed
+    return totals, suppressed, extras
 
 
-def installs(raw, month, before):
-    totals, suppressed = parse_month(raw, month, before)
+def installs(raw, month, before, *, scoped=False):
+    totals, suppressed, extras = parse_month(raw, month, before, scoped=scoped)
     if totals:
         day = max(totals)
         result = {"day": day.isoformat(), "devices": totals[day], "package": PACKAGES["pro"]}
+        for name, key in (("Daily Device Uninstalls", "uninstalls"), ("Daily Device Upgrades", "upgrades")):
+            n = extras.get(name, {}).get(day)
+            if n is not None:
+                result[key] = n
         if suppressed:
             result["incomplete_days"] = len(suppressed)
         result["history"] = {d.isoformat(): totals[d] for d in sorted(totals)}
@@ -210,7 +232,7 @@ def statistics(before, read=download):
     for date in (before, before.replace(day=1) - dt.timedelta(days=1)):
         try:
             month = date.strftime("%Y%m")
-            data = installs(read(month), month, before)
+            data = installs(read(month), month, before, scoped=read is download)
             if data:
                 return data
         except urllib.error.HTTPError as error:

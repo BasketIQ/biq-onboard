@@ -107,3 +107,15 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(self.stats("2026-12-27,com.chispahoop.app,ES,-"), {"error":"suppressed"})
         self.assertEqual(self.stats("2026-12-27,private,ES,2"), {"error":"package"})
         self.assertEqual(p.statistics(p.dt.date.today(), lambda _: b'\xff'), {"error":"encoding"})
+
+    def test_scoped_report(self):
+        day = p.dt.date(2026, 12, 28)
+        raw = (b"Date,Country,Daily device installs,Daily device uninstalls,Daily device upgrades\n"
+               b"2026-12-27,ES,2,0,1\n2026-12-27,GB,0,,3\n")
+        with self.assertRaises(p.StatsError):
+            p.installs(raw, '202612', day)
+        out = p.installs(raw, '202612', day, scoped=True)
+        self.assertEqual((out['devices'], out['upgrades']), (2, 4))
+        self.assertNotIn('uninstalls', out)
+        with self.assertRaises(p.StatsError):
+            p.installs(raw.replace(b"Country", b"Package name,Country").replace(b",ES", b",other,ES"), '202612', day, scoped=True)

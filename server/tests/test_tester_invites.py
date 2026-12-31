@@ -627,8 +627,9 @@ def test_mission_2_one_message_per_address_and_isolated_approval():
     assert len({row.address for row in fourth_plan}) == len(fourth_plan) == 3
     assert approval_code(KEY, "pro", fourth_plan) != approval_code(KEY, "pro", third_plan)
     subject, html = render_invitation("pro", fourth_plan[0])
-    assert subject == "Chispa&Hoop · Misión 4 — De la pizarra a la crónica"
-    for part in ("Empezar partido", "5–2", "Valoración del partido", "Smart redactará",
+    assert subject == "Chispa&Hoop · Misión 4 — De la pizarra a la crónica ②"
+    assert html.index("5–2") < html.index("Consulta el Flash Report") < html.index("<b>Finalizar partido</b>")
+    for part in ("Empezar partido", "5–2", "Resumen", "<b>Flash</b>", "Valoración del partido", "Smart redactará",
                  "Finalizar partido y generar crónica", "Ver crónica", "Tu opinión", "cid:chispa-mail-v1"):
         assert part in html
     with pytest.raises(InviteError):

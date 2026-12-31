@@ -644,7 +644,8 @@ class BiqOnboardApp extends HTMLElement {
   private _guidedStep = 1;
   private _guidedSelection = '';
   private _guidedCreateKeys: Record<string,string> = {};
-  private _guidedNeedsName=false;
+  private _guidedNeedsName: boolean | null = null;
+  private _staffEntry: { teamId: string; draft: string; pending: boolean } | null = null;
   private _guidedDrafts: Record<string, Record<string, string>> = {};
   private _bootstrap: BootstrapPayload | null = null;
   private _bootstrapLoading = false;
@@ -1054,7 +1055,11 @@ class BiqOnboardApp extends HTMLElement {
         const payload = await directory.json();
         if (!current()) return;
         if (payload.schema_version === '1.0' && Array.isArray(payload.entries)) this._guidedEntries = payload.entries;
-        if(this._guidedEntries!==null){const profile=await fetch('/api/auth/profile',{credentials:'include',cache:'no-store'});if(!current())return;if(profile.ok){const person=await profile.json();this._guidedNeedsName=!person.display_name;}}
+        if (this._guidedEntries !== null) {
+          const needsName = await this._profileNeedsName();
+          if (!current()) return;
+          this._guidedNeedsName = needsName;
+        }
       }
       if (this._guidedEntries !== null) {
         try {
@@ -1133,10 +1138,90 @@ class BiqOnboardApp extends HTMLElement {
     )).length;
   }
 
+  private async _profileNeedsName(): Promise<boolean | null> {
+    const profile = await fetch('/api/auth/profile', { credentials: 'include', cache: 'no-store' });
+    if (!profile.ok) return null;
+    const person = await profile.json();
+    return !person.display_name?.trim();
+  }
+
   private wireStaffEvents(): void {
-    this.shadow.querySelector('biq-personal-staff')?.addEventListener('personal-staff:changed', () => {
+    this.shadow.querySelector('biq-personal-staff')?.addEventListener('personal-staff:changed', event => {
+      const teamId = (event as CustomEvent).detail?.acceptedTeamId;
+      if (teamId) {
+        if (this._entryIntent || this._staffEntry) return;
+        this._staffEntry = { teamId, draft: '', pending: false };
+        this._entryRecovery = null;
+        void this._continueStaffEntry();
+        return;
+      }
       void this.loadBootstrap();
       void this.loadPersonalTeams();
+    });
+  }
+
+  // The membership already exists. Neither profile nor focus retries redeem it again.
+  private async _continueStaffEntry(form?: FormData): Promise<void> {
+    const entry = this._staffEntry;
+    if (!entry || entry.pending || this._entryIntent) return;
+    this._entryError = null;
+    entry.pending = true;
+    this.render();
+    try {
+      if (this._guidedNeedsName === null) {
+        const needsName = await this._profileNeedsName();
+        if (this._staffEntry !== entry) return;
+        if (needsName === null) throw new Error();
+        this._guidedNeedsName = needsName;
+      }
+      if (this._guidedNeedsName && form) {
+        entry.draft = String(form.get('nickname') || '');
+        if (!entry.draft.trim()) {
+          this._entryError = this.oc.nameRequired;
+          return;
+        }
+        await this._saveGuidedNickname(form);
+      }
+      if (this._staffEntry === entry && !this._guidedNeedsName) this._enterPersonal(entry.teamId);
+    } catch {
+      if (this._staffEntry === entry) this._entryError = form ? this.oc.saveNameFailed : this.oc.checkContextFailed;
+    } finally {
+      entry.pending = false;
+      if (this._staffEntry === entry && !this._entryIntent) this.render();
+    }
+  }
+
+  private _renderStaffEntry(entry: NonNullable<typeof this._staffEntry>): void {
+    const copy = guidedEntryCopy(this.locale);
+    const recovery = this._entryRecovery;
+    const error = recovery?.message || this._entryError;
+    const busy = entry.pending || this._entryBusy;
+    const name = this._guidedNeedsName === true;
+    const action = name ? copy.continue : recovery ? copy.check : copy.retry;
+    this._paint(`<style>${styles}</style><div class="onboard-app onboard-clubstep">
+      <section class="entry-step">
+        ${busy ? `<p role="status" class="entry-status">${copy.entering}</p>` : `
+          <form class="entry-form" data-staff-entry>
+            ${name ? `<div class="entry-field">
+              <label for="staff-name">${copy.nickname}</label>
+              <input id="staff-name" name="nickname" autocomplete="nickname" maxlength="80" required value="${escapeHtml(entry.draft)}">
+            </div>` : ''}
+            ${error ? `<p role="alert" class="entry-error">${escapeHtml(error)}</p>` : ''}
+            <button type="submit" class="onboard-btn onboard-btn-primary">${action}</button>
+            ${error && !name ? `<button type="button" class="onboard-btn" data-staff-back>${copy.back}</button>` : ''}
+          </form>`}
+      </section></div>`);
+    const form = this.shadow.querySelector<HTMLFormElement>('[data-staff-entry]');
+    form?.querySelector('[data-staff-back]')?.addEventListener('click', () => this._resyncBootstrap());
+    form?.querySelector('input')?.addEventListener('input', event => {
+      entry.draft = (event.target as HTMLInputElement).value;
+    });
+    form?.addEventListener('submit', event => {
+      event.preventDefault();
+      if (this._staffEntry !== entry) return;
+      if (recovery?.kind === 'uncertain' && recovery.verify) recovery.verify();
+      else if (recovery) this._resyncBootstrap();
+      else void this._continueStaffEntry(name ? new FormData(form) : undefined);
     });
   }
 
@@ -1783,6 +1868,8 @@ class BiqOnboardApp extends HTMLElement {
     }
     this._bootstrap = null;
     this._guidedEntries = null;
+    this._staffEntry = null;
+    this._guidedNeedsName = null;
     this._guidedInvitations = [];
     this._guidedOtherOptions = false;
     this._guidedInvitationsFailed = false;
@@ -1892,15 +1979,19 @@ class BiqOnboardApp extends HTMLElement {
   }
 
   private async _postActivate(kind: 'personal' | 'club', clubId?: string): Promise<void> {
+    const sessionFocus = this._guidedEntries !== null || this._staffEntry !== null;
     // Only probe for reuse when bootstrap or the shell reports a context.
     // The first activation still reads back the live epoch in _focusWorkMode.
-    if (this._guidedEntries !== null && (this._bootstrap?.active || this._context)) {
-      const response=await fetch('/api/context/v1/active',{credentials:'include',cache:'no-store'});
-      if(response.ok){const {context}=await response.json();if(context?.owner_scope?.kind===kind && (kind==='personal'||context.owner_scope.club_id===clubId))return;}
+    if (sessionFocus && (this._bootstrap?.active || this._context)) {
+      const intent = this._entryIntent;
+      const response = await fetch('/api/context/v1/active', { credentials: 'include', cache: 'no-store' });
+      const context = response.ok ? (await response.json()).context : null;
+      if (intent && !this._intentCurrent(intent)) return;
+      if (context?.owner_scope?.kind === kind && (kind === 'personal' || context.owner_scope.club_id === clubId)) return;
     }
     const res = await this._entryMutation(
       '/api/context/v1/activate',
-      clubId ? { kind, club_id: clubId, ...(this._guidedEntries!==null?{session_focus:true}:{}) } : { kind, ...(this._guidedEntries!==null?{session_focus:true}:{}) },
+      { kind, ...(clubId ? { club_id: clubId } : {}), ...(sessionFocus ? { session_focus: true } : {}) },
     );
     if (!res.ok) {
       const body = await res.json().catch(() => null);
@@ -1909,16 +2000,21 @@ class BiqOnboardApp extends HTMLElement {
   }
 
   private async _saveGuidedNickname(fd:FormData){
+    const gen = this._entryGen;
     const name=String(fd.get('nickname')||'').trim();
     if(!this._guidedNeedsName||!name)return;
     const response=await fetch('/api/auth/profile',{method:'PATCH',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({display_name:name})});
     if(!response.ok)throw new Error(this.oc.saveNameFailed);
-    this._guidedNeedsName=false;
+    if (this._entryGen === gen) this._guidedNeedsName = false;
   }
   private async _focusWorkMode(mode: 'coach' | 'director', teamId = ''): Promise<void> {
+    const staff = this._staffEntry;
     const current = await fetch('/api/context/v1/active', {credentials: 'include', cache: 'no-store'});
     if (!current.ok) throw new Error(this.oc.checkContextFailed);
     const {context} = await current.json();
+    if (staff && (staff !== this._staffEntry || context?.owner_scope?.kind !== 'personal')) {
+      throw new Error(this.oc.checkContextFailed);
+    }
     const focus = { contextId: context.context_id, mode, teamId };
     let response: Response;
     try {
@@ -1931,6 +2027,13 @@ class BiqOnboardApp extends HTMLElement {
       throw new EntryUncertainTransport(focus);
     }
     if (!response.ok) throw new Error(this.oc.confirmWorkModeFailed);
+    if (staff) {
+      const confirmed = (await response.json().catch(() => null))?.context;
+      if (confirmed?.context_id !== focus.contextId || confirmed?.owner_scope?.kind !== 'personal'
+        || confirmed?.work_mode !== 'coach' || confirmed?.active_team_id !== staff.teamId) {
+        throw new Error(this.oc.confirmWorkModeFailed);
+      }
+    }
   }
 
   private async _readWorkFocus(focus: EntryWorkFocus): Promise<boolean | null> {
@@ -1962,7 +2065,7 @@ class BiqOnboardApp extends HTMLElement {
   }
 
   private async _putWorkingTeams(teamId: string): Promise<void> {
-    if (this._guidedEntries !== null) return this._focusWorkMode('coach', teamId);
+    if (this._guidedEntries !== null || this._staffEntry) return this._focusWorkMode('coach', teamId);
     const res = await this._entryMutation(
       '/api/context/v1/active/working-teams',
       { working_team_ids: [teamId] },
@@ -2002,6 +2105,7 @@ class BiqOnboardApp extends HTMLElement {
           kind: this._intentAccess(),
           club_id: intent.club_id ?? null,
           team_id: intent.team_id ?? null,
+          ...(this._staffEntry ? { return_home: true } : {}),
         },
       }),
     );
@@ -2055,7 +2159,7 @@ class BiqOnboardApp extends HTMLElement {
         }
         // A chain that already mutated (create→activate, redeem→activate)
         // resynchronizes so the projection reflects what was applied.
-        if (intent.mutated) this._resyncBootstrap();
+        if (intent.mutated && !this._staffEntry) this._resyncBootstrap();
         this._entryError = (err as Error).message || this.oc.entryFailed;
         this.render();
       }
@@ -4326,6 +4430,7 @@ class BiqOnboardApp extends HTMLElement {
   }
 
   private render(): void {
+    if (this._staffEntry) return this._renderStaffEntry(this._staffEntry);
     const club = this._org?.club;
     // R6: el selector de espacios es alcanzable en TODAS las cohortes —
     // un miembro con club activo o una sesión con contexto personal

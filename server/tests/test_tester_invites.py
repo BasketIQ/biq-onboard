@@ -622,6 +622,17 @@ def test_mission_2_one_message_per_address_and_isolated_approval():
     for part in ("3 objetivos de baloncesto y 2 físicos", "90 minutos", "informe de asistencia",
                  "Sin planificación", "manualmente", "👍👎", "cid:chispa-mail-v1"):
         assert part in html
-    unknown, fourth = mission(4)
+    fourth, fourth_args = mission(4)
+    fourth_plan = make_plan(fourth, **fourth_args)
+    assert len({row.address for row in fourth_plan}) == len(fourth_plan) == 3
+    assert approval_code(KEY, "pro", fourth_plan) != approval_code(KEY, "pro", third_plan)
+    subject, html = render_invitation("pro", fourth_plan[0])
+    assert subject == "Chispa&Hoop · Misión 4 — De la pizarra a la crónica"
+    for part in ("Empezar partido", "5–2", "Valoración del partido", "Smart redactará",
+                 "Finalizar partido y generar crónica", "Ver crónica", "Tu opinión", "cid:chispa-mail-v1"):
+        assert part in html
     with pytest.raises(InviteError):
-        make_plan(unknown, **fourth)
+        make_plan(fourth, **third_args)
+    unknown, fifth_args = mission(5)
+    with pytest.raises(InviteError):
+        make_plan(unknown, **fifth_args)

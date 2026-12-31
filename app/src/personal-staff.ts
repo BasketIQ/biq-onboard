@@ -162,7 +162,14 @@ export class PersonalStaff extends HTMLElement {
       this.operations.delete(identity);
       if (result.mail_delivery_state && result.mail_delivery_state !== 'sent') this.error = this.message('mailFailed');
       if (path === '/invitations/accept' || path.endsWith('/leave') || path === '/transfers/accept' || path.endsWith('/archive')) {
-        this.dispatchEvent(new CustomEvent('personal-staff:changed', { bubbles: true, composed: true }));
+        const accepted = path === '/invitations/accept';
+        if (accepted && (typeof result.team_id !== 'string' || !result.team_id.trim())) {
+          throw new Error(this.message('actionFailed'));
+        }
+        this.dispatchEvent(new CustomEvent('personal-staff:changed', {
+          bubbles: true, composed: true,
+          detail: accepted ? { acceptedTeamId: result.team_id } : null,
+        }));
       }
       if (path.endsWith('/invitations')) this.inviteDraft = '';
     } catch (error) {

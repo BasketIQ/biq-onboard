@@ -1,0 +1,11 @@
+{
+  "repository": "BasketIQ/biq-theme",
+  "commit": "a16e69cd2f5cb2159fb92d27a46a157dc8cc21cc",
+  "files": {
+    "app/src/theme-editor.ts": "b4fe285de1f4d4afe81b91f84f2e009c0c6d143f76f2cee398fb5d7d2821b28a",
+    "server/src/biq_onboard_server/theme_publication.py": "51133d6e8bd2fb23e03a8e1e2c3b9dea317d73e6a77123b858d20bae866ab1fc",
+    "server/src/biq_onboard_server/routers/theme.py": "8b128a62a95deec9a576f1e3ee22fa05343320caa4ab10c454ef43ed8b410858",
+    "server/src/biq_onboard_server/identity_assets.py": "4f0c2a207671fdf0b2cbed692f4f422446f7cb77955adb006552893aff6ebd4e",
+    "server/src/biq_onboard_server/identity_smart.py": "33b594a4cdf46b2af097b045145795e4a803f889cf1baf6d47131ddfd62a39f2"
+  }
+}

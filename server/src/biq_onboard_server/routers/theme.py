@@ -46,6 +46,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, field_validator
 
 from .. import org
+from ..theme_publication import ThemeStore
 from ..auth import require_admin, session_user, _is_break_glass_admin
 from ..routers.onboarding_flow import _resolve_acting_identity
 from ..identity_smart import IdentitySmart
@@ -265,6 +266,8 @@ def _enqueue_generation_task(
     # Explicit dev-mode gate
     queue_env = os.environ.get("BIQ_CLOUD_TASKS_QUEUE", "")
     if not queue_env:
+        if os.getenv("BIQ_ENV") in {"staging", "production", "prod"} or os.getenv("K_SERVICE"):
+            raise RuntimeError("theme_queue_missing")
         return f"dev-task-{int(time.time())}"
 
     # Production path: real Cloud Tasks → Cloud Run Job
@@ -599,7 +602,7 @@ def generate_theme(club_id: str, payload: GenerateRequest, request: Request) -> 
             raise HTTPException(status_code=400, detail="URL must be https")
         url = "https://" + url
 
-    registry = org.get_registry()
+    registry = ThemeStore(org.get_registry())
     club = registry.get_club(club_id)
     if club is None:
         raise HTTPException(status_code=404, detail="club not found")
@@ -643,7 +646,11 @@ def generate_theme(club_id: str, payload: GenerateRequest, request: Request) -> 
     }
     # C16: Record attempt in history for rate limiting
     _record_attempt(new_theme_job, url)
-    registry.merge_club_fields(club_id, {"theme_job": new_theme_job, "website": url})
+    try:
+        registry.merge_club_fields(club_id, {"theme_job": new_theme_job})
+    except HTTPException:
+        smart.finish(ai_parent_id, "failed")
+        raise
 
     # Enqueue after state is persisted (B10: worker cannot race absent state)
     try:
@@ -678,7 +685,7 @@ def retry_theme(club_id: str, request: Request) -> dict:
     """
     actor_id = _require_theme_admin(request, club_id)
 
-    registry = org.get_registry()
+    registry = ThemeStore(org.get_registry())
     club = registry.get_club(club_id)
     if club is None:
         raise HTTPException(status_code=404, detail="club not found")
@@ -700,6 +707,11 @@ def retry_theme(club_id: str, request: Request) -> dict:
             detail=f"retry only available for failure or stuck states (current: {current_status})",
         )
 
+    if existing_job.get("manualSeed"):
+        seed = existing_job["manualSeed"]
+        result = put_theme(club_id, ManualThemeRequest(seed_brand=seed["brand"],
+            seed_brand_alt=seed.get("brandAlt") or None, variant=seed.get("variant") or "standard"), request)
+        return {**result, "status":"pending"}
     source_url = existing_job.get("sourceUrl", "")
     if not source_url:
         raise HTTPException(status_code=400, detail="no source URL to retry")
@@ -778,7 +790,7 @@ def activate_theme(club_id: str, payload: ActivateRequest, request: Request) -> 
     """
     _require_theme_admin(request, club_id)
 
-    registry = org.get_registry()
+    registry = ThemeStore(org.get_registry())
     club = registry.get_club(club_id)
     if club is None:
         raise HTTPException(status_code=404, detail="club not found")
@@ -800,6 +812,11 @@ def activate_theme(club_id: str, payload: ActivateRequest, request: Request) -> 
     if not theme or not isinstance(theme, dict):
         raise HTTPException(status_code=404, detail="no theme found")
 
+    if theme.get("clubId") not in (None, club_id):
+        raise HTTPException(409, "foreign theme")
+    logo = theme.get("logo") or {}
+    if (logo.get("onLight") or logo.get("onDark")) and not logo.get("rightsConfirmedAt"):
+        raise HTTPException(409, "confirm logo rights before activating")
     # R10: Revalidate the gate at activation time. Do not trust stale
     # gate.passed — check the full contract: gate must be non-pending,
     # passed, and tokens must be present and non-empty for both modes.
@@ -901,7 +918,7 @@ def deactivate_theme(club_id: str, request: Request) -> dict:
     """
     _require_theme_admin(request, club_id)
 
-    registry = org.get_registry()
+    registry = ThemeStore(org.get_registry())
     club = registry.get_club(club_id)
     if club is None:
         raise HTTPException(status_code=404, detail="club not found")
@@ -931,15 +948,30 @@ def get_theme(club_id: str, request: Request) -> dict:
     V18: member-readable; mutations remain admin/capability gated.
     """
     _require_theme_member(request, club_id)
+    try:
+        _require_theme_admin(request, club_id)
+        can_edit = True
+    except HTTPException as denied:
+        if denied.status_code not in (401, 403):
+            raise
+        can_edit = False
 
-    registry = org.get_registry()
+    registry = ThemeStore(org.get_registry())
     club = registry.get_club(club_id)
     if club is None:
         raise HTTPException(status_code=404, detail="club not found")
 
     theme = getattr(club, "theme", None)
-    theme_job = getattr(club, "theme_job", None)
-
+    if not can_edit:
+        active = theme if (theme or {}).get("status") == "active" else None
+        return {"ok": True, "theme": active, "themeJob": None, "draftTheme": None}
+    theme_job = copy.deepcopy(getattr(club, "theme_job", None))
+    if theme_job and theme_job.get("status") in ("pending", "running") and not _check_lease(club_id):
+        # A read must not claim or retry the task. Reconcile this in the view.
+        theme_job.update(status="failed", reason="theme_timeout")
+    for key in ("aiActorId","aiOperationId","lease","history"):
+        if theme_job and _s2s_secret():
+            theme_job.pop(key, None)
     return {
         "ok": True,
         "theme": theme,
@@ -963,7 +995,7 @@ def put_theme(club_id: str, payload: ManualThemeRequest, request: Request) -> di
     """
     _require_theme_admin(request, club_id)
 
-    registry = org.get_registry()
+    registry = ThemeStore(org.get_registry())
     club = registry.get_club(club_id)
     if club is None:
         raise HTTPException(status_code=404, detail="club not found")
@@ -1064,18 +1096,18 @@ def delete_theme(club_id: str, request: Request) -> dict:
     """Revert to BasketIQ default (ADDENDUM-02 §8 DELETE)."""
     _require_theme_admin(request, club_id)
 
-    registry = org.get_registry()
+    registry = ThemeStore(org.get_registry())
     club = registry.get_club(club_id)
     if club is None:
         raise HTTPException(status_code=404, detail="club not found")
-
-    registry.merge_club_fields(club_id, {"theme": None})
 
     theme_job = getattr(club, "theme_job", {}) or {}
     if isinstance(theme_job, dict):
         theme_job["status"] = "reverted"
         theme_job["finishedAt"] = _now_iso()
-        registry.merge_club_fields(club_id, {"theme_job": theme_job})
+        theme_job["revision"] = uuid.uuid4().hex
+        theme_job.pop("lease", None)
+        registry.merge_club_fields(club_id, {"theme": None, "theme_job": theme_job})
 
     return {"ok": True, "status": "reverted"}
 
@@ -1092,7 +1124,7 @@ def affirm_logo_rights(club_id: str, payload: LogoRightsRequest, request: Reques
     """Affirm or revoke logo usage rights (ADDENDUM-06 §C3)."""
     _require_theme_admin(request, club_id)
 
-    registry = org.get_registry()
+    registry = ThemeStore(org.get_registry())
     club = registry.get_club(club_id)
     if club is None:
         raise HTTPException(status_code=404, detail="club not found")
@@ -1135,7 +1167,7 @@ def update_logo_url(club_id: str, payload: LogoUrlRequest, request: Request) -> 
     if not url.startswith("https://"):
         raise HTTPException(status_code=400, detail="logo URL must use https://")
 
-    registry = org.get_registry()
+    registry = ThemeStore(org.get_registry())
     club = registry.get_club(club_id)
     if club is None:
         raise HTTPException(status_code=404, detail="club not found")
@@ -1150,8 +1182,8 @@ def update_logo_url(club_id: str, payload: LogoUrlRequest, request: Request) -> 
     logo["onLight"] = data_uri
     logo["onDark"] = data_uri
     logo["sourceUrl"] = url
-    logo["status"] = "confirmed"
-    logo["rightsConfirmedAt"] = _now_iso()
+    logo["status"] = "awaiting_rights"
+    logo["rightsConfirmedAt"] = None
     logo["reason"] = None
     logo["manuallySelected"] = True
 
@@ -1186,7 +1218,7 @@ async def upload_logo_file(club_id: str, request: Request) -> dict:
     from ..identity_assets import image_data_uri
     data_uri = image_data_uri(data, content_type)
 
-    registry = org.get_registry()
+    registry = ThemeStore(org.get_registry())
     club = registry.get_club(club_id)
     if club is None:
         raise HTTPException(status_code=404, detail="club not found")
@@ -1197,8 +1229,8 @@ async def upload_logo_file(club_id: str, request: Request) -> dict:
     logo["onLight"] = data_uri
     logo["onDark"] = data_uri
     logo["sourceUrl"] = "manual-upload"
-    logo["status"] = "confirmed"
-    logo["rightsConfirmedAt"] = _now_iso()
+    logo["status"] = "awaiting_rights"
+    logo["rightsConfirmedAt"] = None
     logo["reason"] = None
     logo["manuallySelected"] = True
 
@@ -1232,7 +1264,7 @@ def post_result(club_id: str, payload: ResultRequest, request: Request) -> dict:
 
     status = _validate_canonical_status(payload.status)
 
-    registry = org.get_registry()
+    registry = ThemeStore(org.get_registry())
     club = registry.get_club(club_id)
     if club is None:
         raise HTTPException(status_code=404, detail="club not found")
@@ -1244,6 +1276,8 @@ def post_result(club_id: str, payload: ResultRequest, request: Request) -> dict:
     # C9: Lease/job mismatch check — jobId is now required, always validate
     existing_lease = existing_job.get("lease", {})
     existing_holder = existing_lease.get("holder", "") if isinstance(existing_lease, dict) else ""
+    if payload.theme and payload.theme.get("clubId") not in (None, club_id):
+        raise HTTPException(409, "theme result belongs to another club")
     if existing_holder and payload.jobId != existing_holder:
         raise HTTPException(status_code=409, detail="lease/job mismatch — stale result")
 

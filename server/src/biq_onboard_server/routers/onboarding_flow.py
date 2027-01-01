@@ -171,44 +171,8 @@ def create_my_club(payload: ClubSelfCreate, request: Request) -> dict:
     # App provisions the default teams after binding the director membership.
     teams_seeded = 0
 
-    # B9/B10: if website present, enqueue theme generation asynchronously.
-    # Club creation never fails or rolls back because optional generation
-    # cannot enqueue/complete.
-    #
-    # C3: Use the org_registry (not the role_registry) for merge_club_fields.
-    # Do not swallow orchestration defects with a broad except:pass —
-    # persist a visible failed job when enqueue fails.
-    if website:
-        from .theme import _enqueue_generation_task, _create_lease
-        import time as _time
-        from datetime import datetime, timezone
-
-        lease_id = f"lease-{club_id}-{int(_time.time())}"
-        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-        theme_job = {
-            "status": "pending",
-            "sourceUrl": website,
-            "requestedAt": now,
-            "finishedAt": None,
-            "attempts": 1,
-            "verdict": None,
-            "notifiedAt": None,
-            "lease": _create_lease(lease_id),
-        }
-        # Persist pending state BEFORE dispatch (B10: worker cannot race absent state)
-        registry.merge_club_fields(club_id, {"theme_job": theme_job})
-
-        # Enqueue after state is persisted. Enqueue failure → club succeeds,
-        # persisted recoverable job failure (B9). Do NOT swallow this with a
-        # broad except:pass (C3).
-        try:
-            _enqueue_generation_task(club_id, website, lease_id)
-        except Exception as exc:
-            theme_job["status"] = "failed"
-            theme_job["finishedAt"] = now
-            theme_job["reason"] = f"enqueue failed after club creation: {exc}"
-            registry.merge_club_fields(club_id, {"theme_job": theme_job})
-
+    # Persist the website only. The director can request a proposal from
+    # Mi club once App has bound the membership and verified Smart access.
     return {
         "ok": True,
         "club": {"id": club_id, "name": club_name, "website": website or None},

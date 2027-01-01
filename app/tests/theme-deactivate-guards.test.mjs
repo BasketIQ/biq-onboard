@@ -12,7 +12,7 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const SRC = readFileSync(join(__dirname, '..', 'src', 'onboard-app.ts'), 'utf-8');
+const SRC = readFileSync(join(__dirname, '..', 'src', 'onboard-app.ts'), 'utf-8') + readFileSync(join(__dirname, '..', 'src', 'theme-editor.ts'), 'utf-8');
 
 // ─── Requirement 1: Deactivation endpoint and switch uncheck ──────────
 

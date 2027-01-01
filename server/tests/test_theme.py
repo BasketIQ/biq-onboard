@@ -837,8 +837,8 @@ def test_logo_upload_happy_path(admin_client, club_id):
     assert logo["onLight"].startswith("data:image/png;base64,")
     assert logo["onDark"].startswith("data:image/png;base64,")
     assert logo["sourceUrl"] == "manual-upload"
-    assert logo["status"] == "confirmed"
-    assert logo["rightsConfirmedAt"] is not None
+    assert logo["status"] == "awaiting_rights"
+    assert logo["rightsConfirmedAt"] is None
 
 
 def test_logo_upload_creates_draft_without_theme(admin_client, club_id):
@@ -1034,14 +1034,9 @@ def test_theme_deactivate_idempotency(admin_client, club_id):
     assert r2.json()["status"] == "draft"
 
 
-def test_generate_theme_persists_website_to_club_record(admin_client, club_id):
-    """Scenario: Generating a theme persists the website URL to the club record.
-
-    Given an authenticated club administrator for club "club-1"
-    When the administrator sends POST /api/clubs/club-1/theme/generate with homepage_url "https://miclub.es"
-    Then the response status code is 202
-    And the club "website" attribute in the database equals "https://miclub.es"
-    """
+def test_proposal_source_does_not_replace_official_website(admin_client, club_id):
+    from biq_onboard_server import org
+    org.get_registry().merge_club_fields(club_id, {"website": "https://official.example"})
     r = admin_client.post(
         f"/api/admin/clubs/{club_id}/theme/generate",
         json={"homepage_url": "https://miclub.es"},
@@ -1052,7 +1047,8 @@ def test_generate_theme_persists_website_to_club_record(admin_client, club_id):
     reg = org.get_registry()
     club = reg.get_club(club_id)
     assert club is not None
-    assert club.website == "https://miclub.es"
+    assert club.website == "https://official.example"
+    assert club.theme_job["sourceUrl"] == "https://miclub.es"
 
 
 def test_reactivating_deactivated_draft_theme_succeeds(admin_client, club_id):
@@ -1154,3 +1150,35 @@ def test_identity_logo_url_rejects_private_address(admin_client, club_id, monkey
     monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))])
     r = admin_client.put(f"/api/admin/clubs/{club_id}/theme/logo", json={"logo_url": "https://club.example/logo.png"})
     assert r.status_code == 400
+
+
+def test_member_cannot_inspect_pending_proposal(admin_client, club_id, monkeypatch):
+    from biq_onboard_server.routers import theme
+    from fastapi import HTTPException
+    def deny(*args):
+        raise HTTPException(403)
+    url = f"/api/admin/clubs/{club_id}/theme"
+    assert admin_client.put(url, json={"seed_brand": "#2C5890"}).is_success
+    assert admin_client.get(url).json()["draftTheme"]
+    monkeypatch.setattr(theme, "_require_theme_admin", deny)
+    view = admin_client.get(url).json()
+    assert view["draftTheme"] is None and view["themeJob"] is None
+    assert admin_client.put(url, json={"seed_brand": "#004488"}).status_code == 403
+
+
+def test_expired_lease_is_recoverable_without_writing_on_read(admin_client, club_id):
+    from biq_onboard_server import org
+    registry = org.get_registry()
+    registry.merge_club_fields(club_id, {"theme_job": {"status":"running", "lease":{
+        "holder":"old","expiresAt":"2020-01-01T00:00:00Z"}}})
+    result = admin_client.get(f"/api/admin/clubs/{club_id}/theme").json()
+    assert result["themeJob"]["reason"] == "theme_timeout"
+    assert registry.get_club(club_id).theme_job["status"] == "running"
+
+
+def test_no_simulated_jobs_in_staging(monkeypatch):
+    from biq_onboard_server.routers import theme
+    monkeypatch.setenv("BIQ_ENV","staging")
+    monkeypatch.delenv("BIQ_CLOUD_TASKS_QUEUE",raising=False)
+    with pytest.raises(RuntimeError, match="theme_queue_missing"):
+        theme._enqueue_generation_task("club","https://example.test","lease")

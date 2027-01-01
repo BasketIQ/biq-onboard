@@ -80,7 +80,7 @@ for (const mode of ['light','dark']) for (const width of [390,1280]) {
       await page.waitForFunction(()=>document.querySelector('biq-onboard-app')._themeJob.status==='unreachable');
       assert.equal(state.theme.seed.brand,'#123456');
       assert.equal(await page.getByRole('button',{name:'Preparar vista previa'}).isEnabled(),true);
-      await page.getByRole('button',{name:'Usar identidad BasketSpark'}).click();
+      await page.getByRole('button',{name:'Usar identidad Chispa&Hoop'}).click();
       await page.waitForFunction(()=>document.querySelector('biq-onboard-app')._theme.status==='draft');
       assert.equal(state.theme.tokens.light['--biq-color-surface-inverse'],'#132334','deactivate retains tokens');
       await page.getByRole('button',{name:'Perfil',exact:true}).click();
